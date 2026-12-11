@@ -11,12 +11,14 @@ local Services = (script:FindFirstChild("Services") or script.Parent:WaitForChil
 local DataService = require(Services.DataService)
 local LabMapService = require(Services.LabMapService)
 local AnomalySpawnService = require(Services.AnomalySpawnService)
+local EscapeService = require(Services.EscapeService)
 local CapsuleService = require(Services.CapsuleService)
 
 Remotes.InitServer()
 LabMapService.Init()
 DataService.Init()
 AnomalySpawnService.Init()
+EscapeService.Init()
 CapsuleService.Init()
 
 local initializedPlayers: { [number]: boolean } = {}

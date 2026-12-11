@@ -18,6 +18,7 @@ export type PlayerProfile = {
 	Cash: number,
 	PendingCash: number,
 	CarryingAnomalyId: string?,
+	CarryingMutation: string?,
 	Capsules: { [string]: CapsuleSlotData },
 	LastSaved: number,
 	Version: number,
@@ -45,6 +46,7 @@ local function createDefaultProfile(): PlayerProfile
 		Cash = 0,
 		PendingCash = 0,
 		CarryingAnomalyId = nil,
+		CarryingMutation = nil,
 		Capsules = {},
 		LastSaved = os.time(),
 		Version = 1,
@@ -65,6 +67,7 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	end
 	if typeof(raw.CarryingAnomalyId) == "string" and AnomalyConfig.GetAnomaly(raw.CarryingAnomalyId) then
 		profile.CarryingAnomalyId = raw.CarryingAnomalyId
+		profile.CarryingMutation = AnomalyConfig.GetMutation(raw.CarryingMutation).Id
 	end
 	if typeof(raw.LastSaved) == "number" and math.isfinite(raw.LastSaved) and raw.LastSaved > 0 then
 		profile.LastSaved = math.floor(raw.LastSaved)
@@ -116,6 +119,7 @@ local function saveProfile(player: Player): boolean
 					Cash = profile.Cash,
 					PendingCash = profile.PendingCash,
 					CarryingAnomalyId = profile.CarryingAnomalyId,
+					CarryingMutation = profile.CarryingMutation,
 					Capsules = profile.Capsules,
 					LastSaved = profile.LastSaved,
 					Version = profile.Version,
@@ -287,7 +291,36 @@ function DataService.CollectPendingCash(player: Player): number
 	return collected
 end
 
-function DataService.SetCarrying(player: Player, anomalyId: string?): boolean
+function DataService.AddCash(player: Player, amount: number)
+	if not isLoaded[player.UserId] then
+		return
+	end
+	if typeof(amount) ~= "number" or not math.isfinite(amount) or amount <= 0 then
+		return
+	end
+	local profile = profiles[player.UserId]
+	if profile then
+		profile.Cash += math.floor(amount)
+	end
+end
+
+function DataService.SpendCash(player: Player, amount: number): boolean
+	if not isLoaded[player.UserId] then
+		return false
+	end
+	if typeof(amount) ~= "number" or not math.isfinite(amount) or amount <= 0 then
+		return false
+	end
+	local cost = math.floor(amount)
+	local profile = profiles[player.UserId]
+	if not profile or profile.Cash < cost then
+		return false
+	end
+	profile.Cash -= cost
+	return true
+end
+
+function DataService.SetCarrying(player: Player, anomalyId: string?, mutationId: string?): boolean
 	if not isLoaded[player.UserId] then
 		return false
 	end
@@ -295,10 +328,16 @@ function DataService.SetCarrying(player: Player, anomalyId: string?): boolean
 	if not profile then
 		return false
 	end
-	if anomalyId ~= nil and not AnomalyConfig.GetAnomaly(anomalyId) then
+	if anomalyId == nil then
+		profile.CarryingAnomalyId = nil
+		profile.CarryingMutation = nil
+		return true
+	end
+	if not AnomalyConfig.GetAnomaly(anomalyId) then
 		return false
 	end
 	profile.CarryingAnomalyId = anomalyId
+	profile.CarryingMutation = AnomalyConfig.GetMutation(mutationId).Id
 	return true
 end
 
@@ -341,6 +380,7 @@ function DataService.SyncPlayer(player: Player, toastMessage: string?)
 	end
 
 	local carryingDef = AnomalyConfig.GetAnomaly(profile.CarryingAnomalyId)
+	local carryingMut = AnomalyConfig.GetMutation(profile.CarryingMutation)
 	local payload = {
 		Cash = profile.Cash,
 		PendingCash = profile.PendingCash,
@@ -350,7 +390,9 @@ function DataService.SyncPlayer(player: Player, toastMessage: string?)
 				Id = carryingDef.Id,
 				DisplayName = carryingDef.DisplayName,
 				Rarity = carryingDef.Rarity,
-				BaseCashPerSec = carryingDef.BaseCashPerSec,
+				Mutation = carryingMut.Id,
+				MutationDisplayName = carryingMut.DisplayName,
+				BaseCashPerSec = AnomalyConfig.ComputeCashPerSec(carryingDef.Id, carryingMut.Id),
 			}
 			else nil,
 		Capsules = profile.Capsules,

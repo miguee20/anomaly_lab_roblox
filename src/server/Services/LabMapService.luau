@@ -16,6 +16,7 @@ local LabMapService = {}
 
 local mapRoot: Folder? = nil
 local activeNodesFolder: Folder? = nil
+local escapedFolder: Folder? = nil
 local playerToStation: { [number]: number } = {}
 local stationToPlayer: { [number]: number } = {}
 
@@ -152,6 +153,18 @@ local function buildCapsule(stationIndex: number, capsuleIndex: number, worldCF:
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = base
 
+	local overloadPrompt = Instance.new("ProximityPrompt")
+	overloadPrompt.Name = "OverloadPrompt"
+	overloadPrompt.ActionText = "Sobrecargar"
+	overloadPrompt.ObjectText = "Cápsula #" .. tostring(capsuleIndex)
+	overloadPrompt.KeyboardKeyCode = Enum.KeyCode.F
+	overloadPrompt.HoldDuration = 0
+	overloadPrompt.MaxActivationDistance = 12
+	overloadPrompt.RequiresLineOfSight = false
+	overloadPrompt.UIOffset = Vector2.new(0, 72)
+	overloadPrompt.Enabled = false
+	overloadPrompt.Parent = base
+
 	model.PrimaryPart = base
 	model.Parent = parent
 	CollectionService:AddTag(model, CAPSULE_TAG)
@@ -253,6 +266,14 @@ local function buildMap(): Folder
 			nodes = f
 		end
 		activeNodesFolder = nodes :: Folder
+		local escaped = existing:FindFirstChild("EscapedAnomalies")
+		if not escaped then
+			local ef = Instance.new("Folder")
+			ef.Name = "EscapedAnomalies"
+			ef.Parent = existing
+			escaped = ef
+		end
+		escapedFolder = escaped :: Folder
 		return existing
 	elseif existing then
 		existing:Destroy()
@@ -310,6 +331,11 @@ local function buildMap(): Folder
 	nodes.Name = "ActiveNodes"
 	nodes.Parent = root
 	activeNodesFolder = nodes
+
+	local escaped = Instance.new("Folder")
+	escaped.Name = "EscapedAnomalies"
+	escaped.Parent = root
+	escapedFolder = escaped
 
 	root.Parent = workspace
 
@@ -369,6 +395,13 @@ function LabMapService.GetActiveNodesFolder(): Folder
 		LabMapService.Init()
 	end
 	return activeNodesFolder :: Folder
+end
+
+function LabMapService.GetEscapedFolder(): Folder
+	if not escapedFolder then
+		LabMapService.Init()
+	end
+	return escapedFolder :: Folder
 end
 
 function LabMapService.AssignStation(player: Player): number?

@@ -10,10 +10,13 @@ local REMOTE_NAMES = {
 	"DepositAnomaly",
 	"CollectCash",
 	"PlayerDataSync",
-	-- Reservados Fase 2
+	-- Fase 2
 	"OverloadCapsule",
-	"EmergencyStabilize",
 	"AnomalyEscaped",
+	"CaptureEscaped",
+	"CapsuleEffect",
+	-- Reservados Fase 3
+	"EmergencyStabilize",
 	"ServerEventState",
 }
 

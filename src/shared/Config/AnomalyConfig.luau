@@ -130,6 +130,26 @@ AnomalyConfig.STATIONS = {
 	DistanceFromCenter = 54,
 }
 
+AnomalyConfig.OVERLOAD = {
+	Sequence = { "Stable", "Plasma", "Glitch", "Abyss", "Golden" },
+	Steps = {
+		Plasma = { CostMultiplier = 12, BreakChance = 0.22 },
+		Glitch = { CostMultiplier = 35, BreakChance = 0.35 },
+		Abyss = { CostMultiplier = 90, BreakChance = 0.48 },
+		Golden = { CostMultiplier = 220, BreakChance = 0.62 },
+	},
+	CooldownSeconds = 0.8,
+	RepairSeconds = 6,
+}
+
+AnomalyConfig.ESCAPE = {
+	DurationSeconds = 20,
+	MaxCatchDistance = 34,
+	RoamRadius = 40,
+	BounceInterval = 1.6,
+	FullHandsBonusSeconds = 12,
+}
+
 function AnomalyConfig.GetAnomaly(anomalyId: string?): AnomalyDef?
 	if typeof(anomalyId) ~= "string" then
 		return nil
@@ -142,6 +162,34 @@ function AnomalyConfig.GetMutation(mutationId: string?): MutationDef
 		return AnomalyConfig.MUTATIONS[mutationId]
 	end
 	return AnomalyConfig.MUTATIONS.Stable
+end
+
+function AnomalyConfig.GetNextMutation(currentMutationId: string?): MutationDef?
+	local current = AnomalyConfig.GetMutation(currentMutationId).Id
+	local seq = AnomalyConfig.OVERLOAD.Sequence
+	for i, mutId in ipairs(seq) do
+		if mutId == current then
+			local nextId = seq[i + 1]
+			if nextId then
+				return AnomalyConfig.MUTATIONS[nextId]
+			end
+			return nil
+		end
+	end
+	return nil
+end
+
+function AnomalyConfig.GetOverloadStep(nextMutationId: string): { CostMultiplier: number, BreakChance: number }?
+	return AnomalyConfig.OVERLOAD.Steps[nextMutationId]
+end
+
+function AnomalyConfig.GetOverloadCost(anomalyId: string?, nextMutationId: string): number
+	local anomaly = AnomalyConfig.GetAnomaly(anomalyId)
+	local step = AnomalyConfig.GetOverloadStep(nextMutationId)
+	if not anomaly or not step then
+		return 0
+	end
+	return math.floor(anomaly.BaseCashPerSec * step.CostMultiplier)
 end
 
 function AnomalyConfig.ComputeCashPerSec(anomalyId: string?, mutationId: string?): number
