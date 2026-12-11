@@ -12,6 +12,7 @@ local Remotes = require(Shared.Net.Remotes)
 local DataService = require(script.Parent.DataService)
 local EscapeService = require(script.Parent.EscapeService)
 local LabMapService = require(script.Parent.LabMapService)
+local MonetizationService = require(script.Parent.MonetizationService)
 
 local CAPSULE_TAG = "ContainmentCapsule"
 local ACTION_COOLDOWN = 0.35
@@ -278,8 +279,12 @@ local function handleOverload(player: Player, capsule: Model, checkDistance: boo
 
 	local def = AnomalyConfig.GetAnomaly(slot.AnomalyId)
 	local displayName = if def then def.DisplayName else slot.AnomalyId
+	local usedStabilizer = DataService.ConsumeStabilizeCharge(player)
+	local effectiveBreakChance = if usedStabilizer
+		then 0
+		else math.max(0.05, step.BreakChance * MonetizationService.GetBreakChanceModifier(player))
 
-	if rng:NextNumber() < step.BreakChance then
+	if rng:NextNumber() < effectiveBreakChance then
 		-- Ruptura: escapa la anomalía y la cápsula entra en reparación
 		local lostAnomalyId = slot.AnomalyId
 		local lostMutationId = slot.Mutation
@@ -332,7 +337,11 @@ local function handleOverload(player: Player, capsule: Model, checkDistance: boo
 			Color = nextMut.Color,
 		})
 	end
-	DataService.SyncPlayer(player, ("¡Sobrecarga exitosa! %s [%s]"):format(displayName, nextMut.DisplayName))
+	if usedStabilizer then
+		DataService.SyncPlayer(player, ("¡Sobrecarga protegida! %s [%s]"):format(displayName, nextMut.DisplayName))
+	else
+		DataService.SyncPlayer(player, ("¡Sobrecarga exitosa! %s [%s]"):format(displayName, nextMut.DisplayName))
+	end
 end
 
 local function handleCollect(player: Player)
@@ -466,7 +475,7 @@ function CapsuleService.Init()
 			task.wait(AnomalyConfig.CAPSULES.IncomeTickSeconds)
 			for _, player in ipairs(Players:GetPlayers()) do
 				if DataService.IsLoaded(player) then
-					local cps = DataService.GetTotalCashPerSec(player)
+					local cps = DataService.GetTotalCashPerSec(player) * MonetizationService.GetIncomeMultiplier(player)
 					if cps > 0 then
 						DataService.AddPendingCash(player, cps)
 					end

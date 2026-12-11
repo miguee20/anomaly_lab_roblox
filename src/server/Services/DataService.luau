@@ -20,6 +20,8 @@ export type PlayerProfile = {
 	CarryingAnomalyId: string?,
 	CarryingMutation: string?,
 	Capsules: { [string]: CapsuleSlotData },
+	StabilizeCharges: number,
+	CashBoostEndsAt: number,
 	LastSaved: number,
 	Version: number,
 }
@@ -48,6 +50,8 @@ local function createDefaultProfile(): PlayerProfile
 		CarryingAnomalyId = nil,
 		CarryingMutation = nil,
 		Capsules = {},
+		StabilizeCharges = 0,
+		CashBoostEndsAt = 0,
 		LastSaved = os.time(),
 		Version = 1,
 	}
@@ -71,6 +75,12 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	end
 	if typeof(raw.LastSaved) == "number" and math.isfinite(raw.LastSaved) and raw.LastSaved > 0 then
 		profile.LastSaved = math.floor(raw.LastSaved)
+	end
+	if typeof(raw.StabilizeCharges) == "number" and math.isfinite(raw.StabilizeCharges) and raw.StabilizeCharges >= 0 then
+		profile.StabilizeCharges = math.floor(raw.StabilizeCharges)
+	end
+	if typeof(raw.CashBoostEndsAt) == "number" and math.isfinite(raw.CashBoostEndsAt) and raw.CashBoostEndsAt >= 0 then
+		profile.CashBoostEndsAt = math.floor(raw.CashBoostEndsAt)
 	end
 
 	if typeof(raw.Capsules) == "table" then
@@ -121,6 +131,8 @@ local function saveProfile(player: Player): boolean
 					CarryingAnomalyId = profile.CarryingAnomalyId,
 					CarryingMutation = profile.CarryingMutation,
 					Capsules = profile.Capsules,
+					StabilizeCharges = profile.StabilizeCharges,
+					CashBoostEndsAt = profile.CashBoostEndsAt,
 					LastSaved = profile.LastSaved,
 					Version = profile.Version,
 				}, { userId }
@@ -320,6 +332,54 @@ function DataService.SpendCash(player: Player, amount: number): boolean
 	return true
 end
 
+function DataService.AddStabilizeCharge(player: Player, count: number)
+	if not isLoaded[player.UserId] then
+		return
+	end
+	if typeof(count) ~= "number" or not math.isfinite(count) or count <= 0 then
+		return
+	end
+	local profile = profiles[player.UserId]
+	if profile then
+		profile.StabilizeCharges += math.floor(count)
+	end
+end
+
+function DataService.ConsumeStabilizeCharge(player: Player): boolean
+	if not isLoaded[player.UserId] then
+		return false
+	end
+	local profile = profiles[player.UserId]
+	if not profile or profile.StabilizeCharges <= 0 then
+		return false
+	end
+	profile.StabilizeCharges -= 1
+	return true
+end
+
+function DataService.ExtendCashBoost(player: Player, durationSeconds: number)
+	if not isLoaded[player.UserId] then
+		return
+	end
+	if typeof(durationSeconds) ~= "number" or not math.isfinite(durationSeconds) or durationSeconds <= 0 then
+		return
+	end
+	local profile = profiles[player.UserId]
+	if profile then
+		local now = os.time()
+		local base = math.max(now, profile.CashBoostEndsAt)
+		profile.CashBoostEndsAt = base + math.floor(durationSeconds)
+	end
+end
+
+function DataService.HasActiveCashBoost(player: Player): boolean
+	local profile = profiles[player.UserId]
+	if not isLoaded[player.UserId] or not profile then
+		return false
+	end
+	return profile.CashBoostEndsAt > os.time()
+end
+
 function DataService.SetCarrying(player: Player, anomalyId: string?, mutationId: string?): boolean
 	if not isLoaded[player.UserId] then
 		return false
@@ -396,6 +456,8 @@ function DataService.SyncPlayer(player: Player, toastMessage: string?)
 			}
 			else nil,
 		Capsules = profile.Capsules,
+		StabilizeCharges = profile.StabilizeCharges,
+		CashBoostLeft = math.max(0, profile.CashBoostEndsAt - os.time()),
 		Toast = toastMessage,
 	}
 	playerDataSyncRemote:FireClient(player, payload)

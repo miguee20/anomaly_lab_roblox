@@ -15,9 +15,10 @@ local REMOTE_NAMES = {
 	"AnomalyEscaped",
 	"CaptureEscaped",
 	"CapsuleEffect",
-	-- Reservados Fase 3
-	"EmergencyStabilize",
+	-- Fase 3
+	"RequestPurchase",
 	"ServerEventState",
+	"EmergencyStabilize",
 }
 
 local Remotes = {}

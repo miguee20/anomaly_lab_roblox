@@ -11,6 +11,7 @@ local Remotes = require(Shared.Net.Remotes)
 
 local DataService = require(script.Parent.DataService)
 local LabMapService = require(script.Parent.LabMapService)
+local MonetizationService = require(script.Parent.MonetizationService)
 
 local NODE_TAG = "AnomalyNode"
 local CAPTURE_COOLDOWN = 0.35
@@ -79,6 +80,12 @@ local function spawnNode()
 	end
 
 	local def = AnomalyConfig.RollAnomaly(rng)
+	if MonetizationService.IsQuantumStormActive() then
+		local bonusRoll = AnomalyConfig.RollAnomaly(rng)
+		if bonusRoll.BaseCashPerSec > def.BaseCashPerSec then
+			def = bonusRoll
+		end
+	end
 	local nodeId = HttpService:GenerateGUID(false)
 	local angle = rng:NextNumber(0, math.pi * 2)
 	local radius = math.sqrt(rng:NextNumber(0, 1)) * (AnomalyConfig.CRATER.Radius - 3)

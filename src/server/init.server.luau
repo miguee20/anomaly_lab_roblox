@@ -10,6 +10,7 @@ local Remotes = require(Shared.Net.Remotes)
 local Services = (script:FindFirstChild("Services") or script.Parent:WaitForChild("Services")) :: Folder
 local DataService = require(Services.DataService)
 local LabMapService = require(Services.LabMapService)
+local MonetizationService = require(Services.MonetizationService)
 local AnomalySpawnService = require(Services.AnomalySpawnService)
 local EscapeService = require(Services.EscapeService)
 local CapsuleService = require(Services.CapsuleService)
@@ -17,6 +18,7 @@ local CapsuleService = require(Services.CapsuleService)
 Remotes.InitServer()
 LabMapService.Init()
 DataService.Init()
+MonetizationService.Init()
 AnomalySpawnService.Init()
 EscapeService.Init()
 CapsuleService.Init()
@@ -39,6 +41,7 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 
+	MonetizationService.LoadPlayer(player)
 	CapsuleService.RestorePlayerCapsules(player)
 	DataService.SyncPlayer(player, if stationIndex then ("Estación #%d asignada"):format(stationIndex) else "Estaciones llenas")
 end
@@ -46,6 +49,7 @@ end
 local function onPlayerRemoving(player: Player)
 	initializedPlayers[player.UserId] = nil
 	local stationIndex = LabMapService.GetPlayerStation(player)
+	MonetizationService.UnloadPlayer(player)
 	DataService.UnloadPlayer(player)
 	if stationIndex then
 		CapsuleService.ClearStationCapsules(stationIndex)
