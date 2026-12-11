@@ -20,6 +20,11 @@ export type PlayerProfile = {
 	CarryingAnomalyId: string?,
 	CarryingMutation: string?,
 	Capsules: { [string]: CapsuleSlotData },
+	UnlockedCapsules: number,
+	StabilityLevel: number,
+	SpeedLevel: number,
+	Rebirths: number,
+	Discovered: { [string]: boolean },
 	StabilizeCharges: number,
 	CashBoostEndsAt: number,
 	LastSaved: number,
@@ -50,6 +55,11 @@ local function createDefaultProfile(): PlayerProfile
 		CarryingAnomalyId = nil,
 		CarryingMutation = nil,
 		Capsules = {},
+		UnlockedCapsules = AnomalyConfig.CAPSULES.InitialUnlocked,
+		StabilityLevel = 0,
+		SpeedLevel = 0,
+		Rebirths = 0,
+		Discovered = {},
 		StabilizeCharges = 0,
 		CashBoostEndsAt = 0,
 		LastSaved = os.time(),
@@ -82,9 +92,28 @@ local function sanitizeProfile(raw: any): PlayerProfile
 	if typeof(raw.CashBoostEndsAt) == "number" and math.isfinite(raw.CashBoostEndsAt) and raw.CashBoostEndsAt >= 0 then
 		profile.CashBoostEndsAt = math.floor(raw.CashBoostEndsAt)
 	end
+	if typeof(raw.UnlockedCapsules) == "number" and math.isfinite(raw.UnlockedCapsules) then
+		profile.UnlockedCapsules = math.clamp(math.floor(raw.UnlockedCapsules), 1, AnomalyConfig.CAPSULES.MaxCount)
+	end
+	if typeof(raw.StabilityLevel) == "number" and math.isfinite(raw.StabilityLevel) then
+		profile.StabilityLevel = math.clamp(math.floor(raw.StabilityLevel), 0, AnomalyConfig.UPGRADES.Stability.MaxLevel)
+	end
+	if typeof(raw.SpeedLevel) == "number" and math.isfinite(raw.SpeedLevel) then
+		profile.SpeedLevel = math.clamp(math.floor(raw.SpeedLevel), 0, AnomalyConfig.UPGRADES.Speed.MaxLevel)
+	end
+	if typeof(raw.Rebirths) == "number" and math.isfinite(raw.Rebirths) and raw.Rebirths >= 0 then
+		profile.Rebirths = math.floor(raw.Rebirths)
+	end
+	if typeof(raw.Discovered) == "table" then
+		for id, seen in pairs(raw.Discovered) do
+			if seen == true and AnomalyConfig.GetAnomaly(id) then
+				profile.Discovered[id] = true
+			end
+		end
+	end
 
 	if typeof(raw.Capsules) == "table" then
-		for index = 1, AnomalyConfig.CAPSULES.InitialCount do
+		for index = 1, AnomalyConfig.CAPSULES.MaxCount do
 			local key = tostring(index)
 			local slot = raw.Capsules[key]
 			if typeof(slot) == "table" and typeof(slot.AnomalyId) == "string" and AnomalyConfig.GetAnomaly(slot.AnomalyId) then
@@ -131,6 +160,11 @@ local function saveProfile(player: Player): boolean
 					CarryingAnomalyId = profile.CarryingAnomalyId,
 					CarryingMutation = profile.CarryingMutation,
 					Capsules = profile.Capsules,
+					UnlockedCapsules = profile.UnlockedCapsules,
+					StabilityLevel = profile.StabilityLevel,
+					SpeedLevel = profile.SpeedLevel,
+					Rebirths = profile.Rebirths,
+					Discovered = profile.Discovered,
 					StabilizeCharges = profile.StabilizeCharges,
 					CashBoostEndsAt = profile.CashBoostEndsAt,
 					LastSaved = profile.LastSaved,
@@ -380,6 +414,101 @@ function DataService.HasActiveCashBoost(player: Player): boolean
 	return profile.CashBoostEndsAt > os.time()
 end
 
+function DataService.GetDiscoveryCount(player: Player): number
+	local profile = profiles[player.UserId]
+	if not profile then
+		return 0
+	end
+	local count = 0
+	for _, seen in pairs(profile.Discovered) do
+		if seen then
+			count += 1
+		end
+	end
+	return count
+end
+
+function DataService.GetProgressionMultiplier(player: Player): number
+	local profile = profiles[player.UserId]
+	if not profile then
+		return 1
+	end
+	local rebirthMult = 1 + (profile.Rebirths * AnomalyConfig.REBIRTH.MultiplierBonusPerRebirth)
+	local discoveryMult = 1 + (DataService.GetDiscoveryCount(player) * AnomalyConfig.DISCOVERY_BONUS_PER_ENTRY)
+	return rebirthMult * discoveryMult
+end
+
+function DataService.RegisterDiscovery(player: Player, anomalyId: string): boolean
+	if not isLoaded[player.UserId] then
+		return false
+	end
+	local profile = profiles[player.UserId]
+	if not profile or not AnomalyConfig.GetAnomaly(anomalyId) then
+		return false
+	end
+	if profile.Discovered[anomalyId] then
+		return false
+	end
+	profile.Discovered[anomalyId] = true
+	return true
+end
+
+function DataService.UnlockNextCapsule(player: Player): number?
+	if not isLoaded[player.UserId] then
+		return nil
+	end
+	local profile = profiles[player.UserId]
+	if not profile or profile.UnlockedCapsules >= AnomalyConfig.CAPSULES.MaxCount then
+		return nil
+	end
+	profile.UnlockedCapsules += 1
+	return profile.UnlockedCapsules
+end
+
+function DataService.IncrementUpgrade(player: Player, upgradeKey: string): number?
+	if not isLoaded[player.UserId] then
+		return nil
+	end
+	local profile = profiles[player.UserId]
+	if not profile then
+		return nil
+	end
+	if upgradeKey == "Stability" then
+		if profile.StabilityLevel >= AnomalyConfig.UPGRADES.Stability.MaxLevel then
+			return nil
+		end
+		profile.StabilityLevel += 1
+		return profile.StabilityLevel
+	elseif upgradeKey == "Speed" then
+		if profile.SpeedLevel >= AnomalyConfig.UPGRADES.Speed.MaxLevel then
+			return nil
+		end
+		profile.SpeedLevel += 1
+		return profile.SpeedLevel
+	end
+	return nil
+end
+
+function DataService.PerformRebirth(player: Player): boolean
+	if not isLoaded[player.UserId] then
+		return false
+	end
+	local profile = profiles[player.UserId]
+	if not profile then
+		return false
+	end
+	profile.Rebirths += 1
+	profile.Cash = 0
+	profile.PendingCash = 0
+	profile.CarryingAnomalyId = nil
+	profile.CarryingMutation = nil
+	profile.Capsules = {}
+	profile.UnlockedCapsules = AnomalyConfig.CAPSULES.InitialUnlocked
+	profile.StabilityLevel = 0
+	profile.SpeedLevel = 0
+	return true
+end
+
 function DataService.SetCarrying(player: Player, anomalyId: string?, mutationId: string?): boolean
 	if not isLoaded[player.UserId] then
 		return false
@@ -405,7 +534,7 @@ function DataService.SetCapsule(player: Player, capsuleIndex: number, anomalyId:
 	if not isLoaded[player.UserId] then
 		return false
 	end
-	if typeof(capsuleIndex) ~= "number" or capsuleIndex < 1 or capsuleIndex > AnomalyConfig.CAPSULES.InitialCount then
+	if typeof(capsuleIndex) ~= "number" or capsuleIndex < 1 or capsuleIndex > AnomalyConfig.CAPSULES.MaxCount then
 		return false
 	end
 	local profile = profiles[player.UserId]
@@ -441,10 +570,18 @@ function DataService.SyncPlayer(player: Player, toastMessage: string?)
 
 	local carryingDef = AnomalyConfig.GetAnomaly(profile.CarryingAnomalyId)
 	local carryingMut = AnomalyConfig.GetMutation(profile.CarryingMutation)
+	local baseCps = DataService.GetTotalCashPerSec(player)
+	local progMult = DataService.GetProgressionMultiplier(player)
 	local payload = {
 		Cash = profile.Cash,
 		PendingCash = profile.PendingCash,
-		CashPerSec = DataService.GetTotalCashPerSec(player),
+		CashPerSec = math.floor(baseCps * progMult),
+		ProgressionMult = progMult,
+		UnlockedCapsules = profile.UnlockedCapsules,
+		StabilityLevel = profile.StabilityLevel,
+		SpeedLevel = profile.SpeedLevel,
+		Rebirths = profile.Rebirths,
+		Discovered = profile.Discovered,
 		Carrying = if carryingDef
 			then {
 				Id = carryingDef.Id,

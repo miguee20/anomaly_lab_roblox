@@ -19,6 +19,11 @@ local REMOTE_NAMES = {
 	"RequestPurchase",
 	"ServerEventState",
 	"EmergencyStabilize",
+	-- Fase 4
+	"BuyUpgrade",
+	"UnlockCapsule",
+	"TriggerRebirth",
+	"PlayFeedback",
 }
 
 local Remotes = {}

@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AnomalyConfig = require(Shared.Config.AnomalyConfig)
 local Remotes = require(Shared.Net.Remotes)
 
+local AnomalySpawnService = require(script.Parent.AnomalySpawnService)
 local DataService = require(script.Parent.DataService)
 local LabMapService = require(script.Parent.LabMapService)
 
@@ -30,6 +31,7 @@ local rng = Random.new()
 local activeEscapes: { [string]: ActiveEscape } = {}
 local lastCatchTick: { [number]: number } = {}
 local anomalyEscapedRemote: RemoteEvent? = nil
+local playFeedbackRemote: RemoteEvent? = nil
 
 local function getPlayerPosition(player: Player): Vector3?
 	local char = player.Character
@@ -104,10 +106,19 @@ local function handleAttemptCapture(player: Player, escapeId: string, hitSuccess
 	local profile = DataService.GetProfile(player)
 	if profile and profile.CarryingAnomalyId == nil then
 		DataService.SetCarrying(player, anomalyId, mutationId)
+		DataService.RegisterDiscovery(player, anomalyId)
+		AnomalySpawnService.SetCarryVisual(player, anomalyId, mutationId)
 		DataService.SyncPlayer(
 			player,
 			("¡Atrapaste fuga: %s [%s] ($%d/s)!"):format(def.DisplayName, mut.DisplayName, cashPerSec)
 		)
+		if playFeedbackRemote then
+			playFeedbackRemote:FireClient(player, {
+				Sound = "PowerUp",
+				Popup = "¡FUGA ATRAPADA!",
+				Color = mut.Color,
+			})
+		end
 	else
 		local bonus = cashPerSec * AnomalyConfig.ESCAPE.FullHandsBonusSeconds
 		DataService.AddCash(player, bonus)
@@ -115,6 +126,13 @@ local function handleAttemptCapture(player: Player, escapeId: string, hitSuccess
 			player,
 			("¡Fuga neutralizada! Manos llenas: bono +$%d"):format(bonus)
 		)
+		if playFeedbackRemote then
+			playFeedbackRemote:FireClient(player, {
+				Sound = "Coin",
+				Popup = "+$" .. tostring(bonus),
+				Color = Color3.fromRGB(100, 255, 145),
+			})
+		end
 	end
 end
 
@@ -296,6 +314,7 @@ end
 
 function EscapeService.Init()
 	anomalyEscapedRemote = Remotes.Get("AnomalyEscaped")
+	playFeedbackRemote = Remotes.Get("PlayFeedback")
 	local captureEscapedRemote = Remotes.Get("CaptureEscaped")
 
 	captureEscapedRemote.OnServerEvent:Connect(function(player: Player, escapeId: any, hitSuccess: any)

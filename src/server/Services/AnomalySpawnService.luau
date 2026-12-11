@@ -14,6 +14,7 @@ local LabMapService = require(script.Parent.LabMapService)
 local MonetizationService = require(script.Parent.MonetizationService)
 
 local NODE_TAG = "AnomalyNode"
+local CARRY_ORB_TAG = "CarryOrb"
 local CAPTURE_COOLDOWN = 0.35
 
 local AnomalySpawnService = {}
@@ -21,6 +22,56 @@ local AnomalySpawnService = {}
 local rng = Random.new()
 local activeById: { [string]: Part } = {}
 local lastCaptureTick: { [number]: number } = {}
+local playFeedbackRemote: RemoteEvent? = nil
+
+function AnomalySpawnService.SetCarryVisual(player: Player, anomalyId: string?, mutationId: string?)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local old = char:FindFirstChild("CarryOrb")
+	if old then
+		old:Destroy()
+	end
+
+	local def = AnomalyConfig.GetAnomaly(anomalyId)
+	if not def then
+		return
+	end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+
+	local mut = AnomalyConfig.GetMutation(mutationId)
+	local orbColor = if mut.Id ~= "Stable" then mut.Color else def.Color
+
+	local orb = Instance.new("Part")
+	orb.Name = "CarryOrb"
+	orb.Shape = Enum.PartType.Ball
+	orb.Size = Vector3.new(1.5, 1.5, 1.5)
+	orb.CFrame = root.CFrame * CFrame.new(0, 3.8, 0)
+	orb.Anchored = false
+	orb.CanCollide = false
+	orb.Massless = true
+	orb.Material = Enum.Material.Neon
+	orb.Color = orbColor
+	orb:SetAttribute("BaseOffsetY", 3.8)
+
+	local light = Instance.new("PointLight")
+	light.Color = orbColor
+	light.Range = 9
+	light.Brightness = 1.5
+	light.Parent = orb
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = orb
+	weld.Parent = orb
+
+	orb.Parent = char
+	CollectionService:AddTag(orb, CARRY_ORB_TAG)
+end
 
 local function getPlayerPosition(player: Player): Vector3?
 	local char = player.Character
@@ -69,7 +120,19 @@ local function tryCaptureNode(player: Player, node: Part)
 	node:Destroy()
 
 	DataService.SetCarrying(player, def.Id)
-	DataService.SyncPlayer(player, ("Capturaste: %s ($%d/s)"):format(def.DisplayName, def.BaseCashPerSec))
+	AnomalySpawnService.SetCarryVisual(player, def.Id, "Stable")
+	local isNew = DataService.RegisterDiscovery(player, def.Id)
+	local toast = if isNew
+		then ("¡NUEVO DESCUBRIMIENTO! %s ($%d/s)"):format(def.DisplayName, def.BaseCashPerSec)
+		else ("Capturaste: %s ($%d/s)"):format(def.DisplayName, def.BaseCashPerSec)
+	DataService.SyncPlayer(player, toast)
+	if playFeedbackRemote then
+		playFeedbackRemote:FireClient(player, {
+			Sound = "PowerUp",
+			Popup = if isNew then "¡NUEVO! " .. def.DisplayName else "+" .. def.DisplayName,
+			Color = def.Color,
+		})
+	end
 end
 
 local function spawnNode()
@@ -100,11 +163,34 @@ local function spawnNode()
 	node.CanCollide = false
 	node.Material = Enum.Material.Neon
 	node.Color = def.Color
+	node:SetAttribute("BaseY", pos.Y)
 
 	node:SetAttribute("NodeId", nodeId)
 	node:SetAttribute("AnomalyId", def.Id)
 	node:SetAttribute("Rarity", def.Rarity)
 	node:SetAttribute("ExpiresAt", os.time() + AnomalyConfig.CRATER.NodeLifetimeSeconds)
+
+	-- Anillo orbital visual alrededor del núcleo
+	local ring = Instance.new("Part")
+	ring.Name = "OrbitalRing"
+	ring.Size = Vector3.new(def.Size * 1.45, 0.18, def.Size * 1.45)
+	ring.CFrame = CFrame.new(pos) * CFrame.Angles(math.rad(22), 0, math.rad(15))
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.Material = Enum.Material.Neon
+	ring.Transparency = 0.25
+	ring.Color = def.Color
+	ring.Parent = node
+
+	if def.BaseCashPerSec >= 90 then
+		local particles = Instance.new("ParticleEmitter")
+		particles.Color = ColorSequence.new(def.Color)
+		particles.Rate = 10
+		particles.Lifetime = NumberRange.new(0.6, 1.1)
+		particles.Speed = NumberRange.new(1.5, 3.5)
+		particles.Size = NumberSequence.new(0.35, 0)
+		particles.Parent = node
+	end
 
 	local light = Instance.new("PointLight")
 	light.Color = def.Color
@@ -159,6 +245,7 @@ local function spawnNode()
 end
 
 function AnomalySpawnService.Init()
+	playFeedbackRemote = Remotes.Get("PlayFeedback")
 	local captureRemote = Remotes.Get("CaptureAnomaly")
 	captureRemote.OnServerEvent:Connect(function(player: Player, nodeId: any)
 		if typeof(nodeId) ~= "string" or #nodeId > 64 then

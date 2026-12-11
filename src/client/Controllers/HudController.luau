@@ -1,5 +1,5 @@
 --!strict
--- HUD responsive para móvil y PC usando UserInputService.PreferredInput.
+-- UI comercial estilo Roblox Top Simulator/Tycoon (vibrante, chunky 3D, responsive PC y móvil).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,25 +8,38 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AnomalyConfig = require(Shared.Config.AnomalyConfig)
 local MonetizationConfig = require(Shared.Config.MonetizationConfig)
 local Remotes = require(Shared.Net.Remotes)
+
+local AudioController = require(script.Parent.AudioController)
+local GuideController = require(script.Parent.GuideController)
 
 local HudController = {}
 
 local localPlayer = Players.LocalPlayer
 local cashLabel: TextLabel? = nil
 local rateLabel: TextLabel? = nil
-local pendingLabel: TextLabel? = nil
+local multLabel: TextLabel? = nil
 local collectButton: TextButton? = nil
-local shopButton: TextButton? = nil
-local shopPanel: Frame? = nil
-local stormBanner: Frame? = nil
-local stormBannerLabel: TextLabel? = nil
 local carryLabel: TextLabel? = nil
 local hintLabel: TextLabel? = nil
 local toastLabel: TextLabel? = nil
+
+local shopPanel: Frame? = nil
+local indexPanel: Frame? = nil
+local indexSummaryLabel: TextLabel? = nil
+local indexCards: { [string]: { Frame: Frame, Title: TextLabel, Sub: TextLabel, Dot: Frame } } = {}
+local rebirthPanel: Frame? = nil
+local rebirthInfoLabel: TextLabel? = nil
+local rebirthBarFill: Frame? = nil
+local rebirthBarText: TextLabel? = nil
+local rebirthActionBtn: TextButton? = nil
+
 local escapeBanner: Frame? = nil
 local escapeBannerLabel: TextLabel? = nil
+local stormBanner: Frame? = nil
+local stormBannerLabel: TextLabel? = nil
 local minigamePanel: Frame? = nil
 local minigameTitle: TextLabel? = nil
 local minigameSweetSpot: Frame? = nil
@@ -42,10 +55,20 @@ local sweetMax = 0.64
 local cursorPos = 0.5
 local cursorDir = 1
 local minigameConn: RBXScriptConnection? = nil
+local currentCarrying = false
+local lastState = {
+	Cash = 0,
+	PendingCash = 0,
+	UnlockedCapsules = 1,
+	Rebirths = 0,
+	ProgressionMult = 1,
+}
 
 local function formatNumber(amount: number): string
 	local rounded = math.floor(amount)
-	if rounded >= 1000000 then
+	if rounded >= 1000000000 then
+		return ("%.2fB"):format(rounded / 1000000000)
+	elseif rounded >= 1000000 then
 		return ("%.2fM"):format(rounded / 1000000)
 	elseif rounded >= 1000 then
 		return ("%.1fK"):format(rounded / 1000)
@@ -53,41 +76,113 @@ local function formatNumber(amount: number): string
 	return tostring(rounded)
 end
 
+local function styleStroke(parent: Instance, color: Color3, thickness: number)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color
+	stroke.Thickness = thickness
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = parent
+end
+
+local function styleTextStroke(label: TextLabel | TextButton, color: Color3?, thickness: number?)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color or Color3.fromRGB(16, 20, 34)
+	stroke.Thickness = thickness or 2.2
+	stroke.Parent = label
+end
+
+local function addGradient(parent: GuiObject, topColor: Color3, bottomColor: Color3)
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new(topColor, bottomColor)
+	grad.Parent = parent
+end
+
+local function attachBounceClick(btn: GuiButton)
+	local origSize = btn.Size
+	btn.MouseButton1Down:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.08), {
+			Size = UDim2.new(origSize.X.Scale * 0.94, origSize.X.Offset, origSize.Y.Scale * 0.94, origSize.Y.Offset),
+		}):Play()
+	end)
+	local function restore()
+		TweenService:Create(btn, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Size = origSize,
+		}):Play()
+	end
+	btn.MouseButton1Up:Connect(restore)
+	btn.MouseLeave:Connect(restore)
+	btn.Activated:Connect(function()
+		AudioController.Play("UiClick")
+	end)
+end
+
+local function makeChunkyButton(props: {
+	Name: string,
+	Text: string,
+	Pos: UDim2,
+	Size: UDim2,
+	TopColor: Color3,
+	BottomColor: Color3,
+	Parent: Instance,
+}): TextButton
+	local btn = Instance.new("TextButton")
+	btn.Name = props.Name
+	btn.Position = props.Pos
+	btn.Size = props.Size
+	btn.BackgroundColor3 = Color3.new(1, 1, 1)
+	btn.Font = Enum.Font.FredokaOne
+	btn.TextScaled = true
+	btn.TextColor3 = Color3.new(1, 1, 1)
+	btn.Text = props.Text
+	btn.AutoButtonColor = false
+	btn.Parent = props.Parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 14)
+	corner.Parent = btn
+
+	addGradient(btn, props.TopColor, props.BottomColor)
+	styleStroke(btn, Color3.fromRGB(18, 22, 36), 3)
+	styleTextStroke(btn, Color3.fromRGB(18, 22, 36), 2.5)
+	attachBounceClick(btn)
+	return btn
+end
+
+local function openModal(target: Frame?)
+	for _, panel in ipairs({ shopPanel, indexPanel, rebirthPanel }) do
+		if panel then
+			panel.Visible = (panel == target) and (not panel.Visible)
+		end
+	end
+end
+
 local function applyInputStyle(isCarrying: boolean)
 	local preferred = UserInputService.PreferredInput
-	local actionVerb = "Pulsa [E]"
-	if preferred == Enum.PreferredInput.Touch then
-		actionVerb = "Toca el botón"
-		if collectButton then
-			collectButton.Size = UDim2.fromScale(0.46, 0.34)
-		end
-	elseif preferred == Enum.PreferredInput.Gamepad then
-		actionVerb = "Pulsa el botón del mando"
-		if collectButton then
-			collectButton.Size = UDim2.fromScale(0.42, 0.3)
-		end
-	elseif preferred == Enum.PreferredInput.KeyboardAndMouse then
-		actionVerb = "Pulsa [E]"
-		if collectButton then
-			collectButton.Size = UDim2.fromScale(0.42, 0.28)
-		end
-	else
-		actionVerb = "Interactúa"
-	end
+	local verb = if preferred == Enum.PreferredInput.Touch
+		then "Toca"
+		elseif preferred == Enum.PreferredInput.Gamepad then "Pulsa botón"
+		else "Pulsa [E]"
 
 	if hintLabel then
 		if isCarrying then
-			hintLabel.Text = actionVerb .. " frente a una cápsula de tu estación para depositar"
+			hintLabel.Text = verb .. " en una cápsula libre de tu Lab para conectarla"
+		elseif lastState.UnlockedCapsules < 2 then
+			if lastState.Cash >= 30 then
+				hintLabel.Text = "¡Pisa el botón amarillo frente a Cápsula #2 ($30)!"
+			elseif lastState.PendingCash >= 30 then
+				hintLabel.Text = "¡Pisa COBRAR o toca el botón verde para recoger tu dinero!"
+			else
+				hintLabel.Text = "Sigue la flecha luminosa al cráter y captura una anomalía (" .. verb .. ")"
+			end
 		else
-			hintLabel.Text = actionVerb .. " sobre un núcleo en el cráter (o F en cápsula para sobrecargar)"
+			hintLabel.Text = verb .. " en un núcleo del cráter · Pulsa [F] en tu cápsula para Sobrecargar"
 		end
 	end
 	if minigameCatchBtn then
 		minigameCatchBtn.Text = if preferred == Enum.PreferredInput.Touch then "¡TOCA PARA ATRAPAR!" else "¡ATRAPAR!"
 	end
 end
-
-local currentCarrying = false
 
 local function showToast(message: string)
 	if not toastLabel or message == "" then
@@ -98,9 +193,9 @@ local function showToast(message: string)
 	toastLabel.Text = message
 	toastLabel.Visible = true
 	toastLabel.TextTransparency = 0
-	toastLabel.BackgroundTransparency = 0.15
+	toastLabel.BackgroundTransparency = 0.08
 
-	task.delay(2.2, function()
+	task.delay(2.4, function()
 		if toastToken ~= myToken or not toastLabel then
 			return
 		end
@@ -118,6 +213,78 @@ local function showToast(message: string)
 	end)
 end
 
+local function createModalBase(screenGui: ScreenGui, name: string, titleText: string, accentColor: Color3): (Frame, Frame)
+	local modal = Instance.new("Frame")
+	modal.Name = name
+	modal.AnchorPoint = Vector2.new(0.5, 0.5)
+	modal.Position = UDim2.fromScale(0.5, 0.5)
+	modal.Size = UDim2.fromScale(0.62, 0.7)
+	modal.BackgroundColor3 = Color3.fromRGB(24, 34, 58)
+	modal.Visible = false
+	modal.ZIndex = 10
+	modal.Parent = screenGui
+
+	local constraint = Instance.new("UISizeConstraint")
+	constraint.MinSize = Vector2.new(310, 320)
+	constraint.MaxSize = Vector2.new(700, 520)
+	constraint.Parent = modal
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 18)
+	corner.Parent = modal
+	styleStroke(modal, accentColor, 3.5)
+
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.fromScale(1, 0.14)
+	header.BackgroundColor3 = Color3.new(1, 1, 1)
+	header.BorderSizePixel = 0
+	header.ZIndex = 11
+	header.Parent = modal
+
+	local hCorner = Instance.new("UICorner")
+	hCorner.CornerRadius = UDim.new(0, 16)
+	hCorner.Parent = header
+	addGradient(header, accentColor, Color3.fromRGB(28, 42, 74))
+
+	local title = Instance.new("TextLabel")
+	title.Position = UDim2.fromScale(0.04, 0.12)
+	title.Size = UDim2.fromScale(0.8, 0.76)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.FredokaOne
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextScaled = true
+	title.TextColor3 = Color3.new(1, 1, 1)
+	title.Text = titleText
+	title.ZIndex = 12
+	title.Parent = header
+	styleTextStroke(title)
+
+	local closeBtn = makeChunkyButton({
+		Name = "CloseButton",
+		Text = "X",
+		Pos = UDim2.fromScale(0.89, 0.14),
+		Size = UDim2.fromScale(0.085, 0.72),
+		TopColor = Color3.fromRGB(255, 95, 95),
+		BottomColor = Color3.fromRGB(190, 35, 50),
+		Parent = header,
+	})
+	closeBtn.ZIndex = 12
+	closeBtn.Activated:Connect(function()
+		modal.Visible = false
+	end)
+
+	local body = Instance.new("Frame")
+	body.Name = "Body"
+	body.Position = UDim2.fromScale(0.03, 0.16)
+	body.Size = UDim2.fromScale(0.94, 0.81)
+	body.BackgroundTransparency = 1
+	body.ZIndex = 11
+	body.Parent = modal
+
+	return modal, body
+end
+
 local function buildGui()
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
 	local existing = playerGui:FindFirstChild("AnomalyLabHud")
@@ -132,308 +299,571 @@ local function buildGui()
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
-	-- Panel superior izquierdo (economía + botón cobrar)
-	local statsFrame = Instance.new("Frame")
-	statsFrame.Name = "StatsPanel"
-	statsFrame.Position = UDim2.fromScale(0.02, 0.03)
-	statsFrame.Size = UDim2.fromScale(0.28, 0.22)
-	statsFrame.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
-	statsFrame.BackgroundTransparency = 0.15
-	statsFrame.BorderSizePixel = 0
-	statsFrame.Parent = screenGui
+	-- Barra superior central (Efectivo + Tasa/s + Multiplicador)
+	local topBar = Instance.new("Frame")
+	topBar.Name = "StatsPanel"
+	topBar.AnchorPoint = Vector2.new(0.5, 0)
+	topBar.Position = UDim2.fromScale(0.5, 0.02)
+	topBar.Size = UDim2.fromScale(0.56, 0.085)
+	topBar.BackgroundTransparency = 1
+	topBar.Parent = screenGui
 
-	local statsConstraint = Instance.new("UISizeConstraint")
-	statsConstraint.MinSize = Vector2.new(210, 125)
-	statsConstraint.MaxSize = Vector2.new(360, 180)
-	statsConstraint.Parent = statsFrame
+	local topConstraint = Instance.new("UISizeConstraint")
+	topConstraint.MinSize = Vector2.new(300, 44)
+	topConstraint.MaxSize = Vector2.new(660, 72)
+	topConstraint.Parent = topBar
 
-	local statsCorner = Instance.new("UICorner")
-	statsCorner.CornerRadius = UDim.new(0, 12)
-	statsCorner.Parent = statsFrame
+	local function makeStatPill(name: string, pos: UDim2, size: UDim2, topC: Color3, botC: Color3, txtC: Color3, initText: string): TextLabel
+		local pill = Instance.new("Frame")
+		pill.Name = name .. "Pill"
+		pill.Position = pos
+		pill.Size = size
+		pill.BackgroundColor3 = Color3.new(1, 1, 1)
+		pill.Parent = topBar
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 14)
+		c.Parent = pill
+		addGradient(pill, topC, botC)
+		styleStroke(pill, Color3.fromRGB(18, 22, 36), 3)
 
-	local statsStroke = Instance.new("UIStroke")
-	statsStroke.Color = Color3.fromRGB(0, 195, 255)
-	statsStroke.Thickness = 1.5
-	statsStroke.Parent = statsFrame
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = name
+		lbl.Size = UDim2.fromScale(0.9, 0.82)
+		lbl.Position = UDim2.fromScale(0.05, 0.09)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.FredokaOne
+		lbl.TextScaled = true
+		lbl.TextColor3 = txtC
+		lbl.Text = initText
+		lbl.Parent = pill
+		styleTextStroke(lbl, Color3.fromRGB(16, 20, 32), 2.5)
+		return lbl
+	end
 
-	local cash = Instance.new("TextLabel")
-	cash.Name = "CashLabel"
-	cash.Position = UDim2.fromScale(0.06, 0.08)
-	cash.Size = UDim2.fromScale(0.88, 0.25)
-	cash.BackgroundTransparency = 1
-	cash.Font = Enum.Font.GothamBold
-	cash.TextXAlignment = Enum.TextXAlignment.Left
-	cash.TextScaled = true
-	cash.TextColor3 = Color3.fromRGB(120, 255, 165)
-	cash.Text = "$0"
-	cash.Parent = statsFrame
-	cashLabel = cash
+	cashLabel = makeStatPill(
+		"CashLabel",
+		UDim2.fromScale(0, 0),
+		UDim2.fromScale(0.42, 1),
+		Color3.fromRGB(52, 225, 125),
+		Color3.fromRGB(24, 150, 75),
+		Color3.new(1, 1, 1),
+		"$0"
+	)
+	rateLabel = makeStatPill(
+		"RateLabel",
+		UDim2.fromScale(0.44, 0),
+		UDim2.fromScale(0.34, 1),
+		Color3.fromRGB(45, 185, 255),
+		Color3.fromRGB(25, 115, 205),
+		Color3.new(1, 1, 1),
+		"+$0/s"
+	)
+	multLabel = makeStatPill(
+		"MultLabel",
+		UDim2.fromScale(0.8, 0),
+		UDim2.fromScale(0.2, 1),
+		Color3.fromRGB(195, 95, 255),
+		Color3.fromRGB(125, 45, 195),
+		Color3.fromRGB(255, 235, 130),
+		"x1.0"
+	)
 
-	local rate = Instance.new("TextLabel")
-	rate.Name = "RateLabel"
-	rate.Position = UDim2.fromScale(0.06, 0.35)
-	rate.Size = UDim2.fromScale(0.88, 0.2)
-	rate.BackgroundTransparency = 1
-	rate.Font = Enum.Font.Gotham
-	rate.TextXAlignment = Enum.TextXAlignment.Left
-	rate.TextScaled = true
-	rate.TextColor3 = Color3.fromRGB(170, 225, 255)
-	rate.Text = "+$0/s"
-	rate.Parent = statsFrame
-	rateLabel = rate
+	-- Columna izquierda: 3 botones llamativos (TIENDA, ÍNDICE, REBIRTH)
+	local leftMenu = Instance.new("Frame")
+	leftMenu.Name = "LeftMenu"
+	leftMenu.AnchorPoint = Vector2.new(0, 0.5)
+	leftMenu.Position = UDim2.fromScale(0.015, 0.48)
+	leftMenu.Size = UDim2.fromScale(0.11, 0.36)
+	leftMenu.BackgroundTransparency = 1
+	leftMenu.Parent = screenGui
 
-	local pending = Instance.new("TextLabel")
-	pending.Name = "PendingLabel"
-	pending.Position = UDim2.fromScale(0.06, 0.6)
-	pending.Size = UDim2.fromScale(0.46, 0.3)
-	pending.BackgroundTransparency = 1
-	pending.Font = Enum.Font.GothamSemibold
-	pending.TextXAlignment = Enum.TextXAlignment.Left
-	pending.TextScaled = true
-	pending.TextColor3 = Color3.fromRGB(255, 220, 110)
-	pending.Text = "Pendiente: $0"
-	pending.Parent = statsFrame
-	pendingLabel = pending
+	local leftConstraint = Instance.new("UISizeConstraint")
+	leftConstraint.MinSize = Vector2.new(84, 210)
+	leftConstraint.MaxSize = Vector2.new(135, 310)
+	leftConstraint.Parent = leftMenu
 
-	local collectBtn = Instance.new("TextButton")
-	collectBtn.Name = "CollectButton"
-	collectBtn.AnchorPoint = Vector2.new(1, 0.5)
-	collectBtn.Position = UDim2.fromScale(0.94, 0.74)
-	collectBtn.Size = UDim2.fromScale(0.42, 0.28)
-	collectBtn.BackgroundColor3 = Color3.fromRGB(35, 195, 110)
-	collectBtn.Font = Enum.Font.GothamBold
-	collectBtn.TextScaled = true
-	collectBtn.TextColor3 = Color3.fromRGB(12, 22, 18)
-	collectBtn.Text = "Cobrar"
-	collectBtn.Parent = statsFrame
-	collectButton = collectBtn
+	local shopBtn = makeChunkyButton({
+		Name = "ShopButton",
+		Text = "TIENDA",
+		Pos = UDim2.fromScale(0, 0),
+		Size = UDim2.fromScale(1, 0.3),
+		TopColor = Color3.fromRGB(255, 195, 55),
+		BottomColor = Color3.fromRGB(225, 120, 20),
+		Parent = leftMenu,
+	})
+	local indexBtn = makeChunkyButton({
+		Name = "IndexButton",
+		Text = "ÍNDICE",
+		Pos = UDim2.fromScale(0, 0.34),
+		Size = UDim2.fromScale(1, 0.3),
+		TopColor = Color3.fromRGB(65, 205, 255),
+		BottomColor = Color3.fromRGB(30, 125, 215),
+		Parent = leftMenu,
+	})
+	local rebirthBtn = makeChunkyButton({
+		Name = "RebirthButton",
+		Text = "REBIRTH",
+		Pos = UDim2.fromScale(0, 0.68),
+		Size = UDim2.fromScale(1, 0.3),
+		TopColor = Color3.fromRGB(205, 95, 255),
+		BottomColor = Color3.fromRGB(130, 45, 200),
+		Parent = leftMenu,
+	})
 
-	local btnCorner = Instance.new("UICorner")
-	btnCorner.CornerRadius = UDim.new(0, 8)
-	btnCorner.Parent = collectBtn
+	-- Barra inferior central (Anomalía en mano / Guía rápida + Botón Cobrar flotante)
+	local bottomWrap = Instance.new("Frame")
+	bottomWrap.Name = "CarryPanel"
+	bottomWrap.AnchorPoint = Vector2.new(0.5, 1)
+	bottomWrap.Position = UDim2.fromScale(0.5, 0.97)
+	bottomWrap.Size = UDim2.fromScale(0.52, 0.12)
+	bottomWrap.BackgroundColor3 = Color3.fromRGB(22, 32, 54)
+	bottomWrap.BackgroundTransparency = 0.08
+	bottomWrap.Parent = screenGui
 
-	-- Barra inferior central (anomalía en mano + guía)
-	local carryFrame = Instance.new("Frame")
-	carryFrame.Name = "CarryPanel"
-	carryFrame.AnchorPoint = Vector2.new(0.5, 1)
-	carryFrame.Position = UDim2.fromScale(0.5, 0.96)
-	carryFrame.Size = UDim2.fromScale(0.46, 0.11)
-	carryFrame.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
-	carryFrame.BackgroundTransparency = 0.15
-	carryFrame.BorderSizePixel = 0
-	carryFrame.Parent = screenGui
+	local bottomConstraint = Instance.new("UISizeConstraint")
+	bottomConstraint.MinSize = Vector2.new(290, 64)
+	bottomConstraint.MaxSize = Vector2.new(620, 96)
+	bottomConstraint.Parent = bottomWrap
 
-	local carryConstraint = Instance.new("UISizeConstraint")
-	carryConstraint.MinSize = Vector2.new(260, 62)
-	carryConstraint.MaxSize = Vector2.new(540, 96)
-	carryConstraint.Parent = carryFrame
-
-	local carryCorner = Instance.new("UICorner")
-	carryCorner.CornerRadius = UDim.new(0, 12)
-	carryCorner.Parent = carryFrame
-
-	local carryStroke = Instance.new("UIStroke")
-	carryStroke.Color = Color3.fromRGB(85, 150, 210)
-	carryStroke.Thickness = 1.5
-	carryStroke.Parent = carryFrame
+	local bCorner = Instance.new("UICorner")
+	bCorner.CornerRadius = UDim.new(0, 16)
+	bCorner.Parent = bottomWrap
+	styleStroke(bottomWrap, Color3.fromRGB(70, 200, 255), 2.5)
 
 	local carry = Instance.new("TextLabel")
 	carry.Name = "CarryLabel"
-	carry.Position = UDim2.fromScale(0.04, 0.08)
-	carry.Size = UDim2.fromScale(0.92, 0.45)
+	carry.Position = UDim2.fromScale(0.03, 0.08)
+	carry.Size = UDim2.fromScale(0.62, 0.44)
 	carry.BackgroundTransparency = 1
-	carry.Font = Enum.Font.GothamBold
+	carry.Font = Enum.Font.FredokaOne
+	carry.TextXAlignment = Enum.TextXAlignment.Left
 	carry.TextScaled = true
-	carry.TextColor3 = Color3.fromRGB(235, 245, 255)
+	carry.TextColor3 = Color3.fromRGB(240, 248, 255)
 	carry.Text = "Manos vacías"
-	carry.Parent = carryFrame
+	carry.Parent = bottomWrap
+	styleTextStroke(carry)
 	carryLabel = carry
 
 	local hint = Instance.new("TextLabel")
 	hint.Name = "HintLabel"
-	hint.Position = UDim2.fromScale(0.04, 0.54)
-	hint.Size = UDim2.fromScale(0.92, 0.38)
+	hint.Position = UDim2.fromScale(0.03, 0.54)
+	hint.Size = UDim2.fromScale(0.62, 0.38)
 	hint.BackgroundTransparency = 1
-	hint.Font = Enum.Font.Gotham
+	hint.Font = Enum.Font.GothamBold
+	hint.TextXAlignment = Enum.TextXAlignment.Left
 	hint.TextScaled = true
-	hint.TextColor3 = Color3.fromRGB(160, 210, 245)
+	hint.TextColor3 = Color3.fromRGB(165, 220, 255)
 	hint.Text = ""
-	hint.Parent = carryFrame
+	hint.Parent = bottomWrap
 	hintLabel = hint
 
-	-- Toast superior central
-	local toast = Instance.new("TextLabel")
-	toast.Name = "ToastLabel"
-	toast.AnchorPoint = Vector2.new(0.5, 0)
-	toast.Position = UDim2.fromScale(0.5, 0.04)
-	toast.Size = UDim2.fromScale(0.36, 0.065)
-	toast.BackgroundColor3 = Color3.fromRGB(18, 28, 44)
-	toast.BackgroundTransparency = 0.15
-	toast.Font = Enum.Font.GothamBold
-	toast.TextScaled = true
-	toast.TextColor3 = Color3.fromRGB(255, 240, 140)
-	toast.Visible = false
-	toast.Parent = screenGui
-	toastLabel = toast
-
-	local toastConstraint = Instance.new("UISizeConstraint")
-	toastConstraint.MinSize = Vector2.new(220, 36)
-	toastConstraint.MaxSize = Vector2.new(440, 56)
-	toastConstraint.Parent = toast
-
-	local toastCorner = Instance.new("UICorner")
-	toastCorner.CornerRadius = UDim.new(0, 10)
-	toastCorner.Parent = toast
-
+	local collectBtn = makeChunkyButton({
+		Name = "CollectButton",
+		Text = "COBRAR $0",
+		Pos = UDim2.fromScale(0.67, 0.14),
+		Size = UDim2.fromScale(0.3, 0.72),
+		TopColor = Color3.fromRGB(70, 235, 130),
+		BottomColor = Color3.fromRGB(30, 165, 80),
+		Parent = bottomWrap,
+	})
+	collectButton = collectBtn
 	local collectRemote = Remotes.Get("CollectCash")
 	collectBtn.Activated:Connect(function()
 		collectRemote:FireServer()
 	end)
 
-	-- Banner de Alarma Global de Fuga
-	local banner = Instance.new("Frame")
-	banner.Name = "EscapeBanner"
-	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.fromScale(0.5, 0.12)
-	banner.Size = UDim2.fromScale(0.46, 0.075)
-	banner.BackgroundColor3 = Color3.fromRGB(58, 14, 22)
-	banner.BackgroundTransparency = 0.1
-	banner.Visible = false
-	banner.Parent = screenGui
-	escapeBanner = banner
+	-- Toast superior
+	local toast = Instance.new("TextLabel")
+	toast.Name = "ToastLabel"
+	toast.AnchorPoint = Vector2.new(0.5, 0)
+	toast.Position = UDim2.fromScale(0.5, 0.12)
+	toast.Size = UDim2.fromScale(0.42, 0.06)
+	toast.BackgroundColor3 = Color3.fromRGB(24, 36, 62)
+	toast.BackgroundTransparency = 0.08
+	toast.Font = Enum.Font.FredokaOne
+	toast.TextScaled = true
+	toast.TextColor3 = Color3.fromRGB(255, 235, 110)
+	toast.Visible = false
+	toast.Parent = screenGui
+	local tCorner = Instance.new("UICorner")
+	tCorner.CornerRadius = UDim.new(0, 12)
+	tCorner.Parent = toast
+	styleStroke(toast, Color3.fromRGB(255, 200, 60), 2)
+	styleTextStroke(toast)
+	toastLabel = toast
 
-	local bannerConstraint = Instance.new("UISizeConstraint")
-	bannerConstraint.MinSize = Vector2.new(250, 42)
-	bannerConstraint.MaxSize = Vector2.new(560, 66)
-	bannerConstraint.Parent = banner
+	-- Banner Alarma Fuga + Banner Tormenta
+	local function makeTopBanner(name: string, posY: number, bgC: Color3, strokeC: Color3, txtC: Color3): (Frame, TextLabel)
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.AnchorPoint = Vector2.new(0.5, 0)
+		f.Position = UDim2.fromScale(0.5, posY)
+		f.Size = UDim2.fromScale(0.48, 0.062)
+		f.BackgroundColor3 = bgC
+		f.BackgroundTransparency = 0.08
+		f.Visible = false
+		f.Parent = screenGui
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 12)
+		c.Parent = f
+		styleStroke(f, strokeC, 2.5)
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.fromScale(0.94, 0.84)
+		l.Position = UDim2.fromScale(0.03, 0.08)
+		l.BackgroundTransparency = 1
+		l.Font = Enum.Font.FredokaOne
+		l.TextScaled = true
+		l.TextColor3 = txtC
+		l.Text = ""
+		l.Parent = f
+		styleTextStroke(l)
+		return f, l
+	end
 
-	local bannerCorner = Instance.new("UICorner")
-	bannerCorner.CornerRadius = UDim.new(0, 10)
-	bannerCorner.Parent = banner
+	escapeBanner, escapeBannerLabel = makeTopBanner("EscapeBanner", 0.19, Color3.fromRGB(110, 20, 35), Color3.fromRGB(255, 80, 100), Color3.fromRGB(255, 230, 230))
+	stormBanner, stormBannerLabel = makeTopBanner("StormBanner", 0.26, Color3.fromRGB(68, 24, 110), Color3.fromRGB(200, 95, 255), Color3.fromRGB(240, 210, 255))
 
-	local bannerStroke = Instance.new("UIStroke")
-	bannerStroke.Color = Color3.fromRGB(255, 75, 95)
-	bannerStroke.Thickness = 2
-	bannerStroke.Parent = banner
+	-- Modal 1: TIENDA
+	local sPanel, sBody = createModalBase(screenGui, "ShopPanel", "TIENDA DEL LABORATORIO", Color3.fromRGB(255, 185, 45))
+	shopPanel = sPanel
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "ItemsScroll"
+	scroll.Size = UDim2.fromScale(1, 1)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scroll.ScrollBarThickness = 6
+	scroll.ZIndex = 12
+	scroll.Parent = sBody
 
-	local bannerText = Instance.new("TextLabel")
-	bannerText.Name = "BannerText"
-	bannerText.Size = UDim2.fromScale(0.96, 0.88)
-	bannerText.Position = UDim2.fromScale(0.02, 0.06)
-	bannerText.BackgroundTransparency = 1
-	bannerText.Font = Enum.Font.GothamBold
-	bannerText.TextScaled = true
-	bannerText.TextColor3 = Color3.fromRGB(255, 225, 225)
-	bannerText.Text = ""
-	bannerText.Parent = banner
-	escapeBannerLabel = bannerText
+	local sLayout = Instance.new("UIListLayout")
+	sLayout.Padding = UDim.new(0, 8)
+	sLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	sLayout.Parent = scroll
 
-	-- Modal de Minijuego de Captura (timing bar PC + Móvil)
+	local requestPurchaseRemote = Remotes.Get("RequestPurchase")
+	local orderIndex = 0
+
+	local function addShopHeader(text: string)
+		orderIndex += 1
+		local h = Instance.new("TextLabel")
+		h.LayoutOrder = orderIndex
+		h.Size = UDim2.new(1, -8, 0, 28)
+		h.BackgroundTransparency = 1
+		h.Font = Enum.Font.FredokaOne
+		h.TextXAlignment = Enum.TextXAlignment.Left
+		h.TextScaled = true
+		h.TextColor3 = Color3.fromRGB(255, 225, 115)
+		h.Text = text
+		h.ZIndex = 12
+		h.Parent = scroll
+		styleTextStroke(h)
+	end
+
+	local function addShopRow(item: MonetizationConfig.CatalogItem, badgeText: string?)
+		orderIndex += 1
+		local row = Instance.new("Frame")
+		row.Name = "Item_" .. item.Key
+		row.LayoutOrder = orderIndex
+		row.Size = UDim2.new(1, -8, 0, 68)
+		row.BackgroundColor3 = Color3.fromRGB(34, 48, 80)
+		row.ZIndex = 12
+		row.Parent = scroll
+		local rc = Instance.new("UICorner")
+		rc.CornerRadius = UDim.new(0, 12)
+		rc.Parent = row
+		styleStroke(row, Color3.fromRGB(65, 105, 165), 2)
+
+		local titleText = if badgeText then ("[%s] %s"):format(badgeText, item.DisplayName) else item.DisplayName
+		local nLbl = Instance.new("TextLabel")
+		nLbl.Position = UDim2.fromScale(0.03, 0.08)
+		nLbl.Size = UDim2.fromScale(0.64, 0.44)
+		nLbl.BackgroundTransparency = 1
+		nLbl.Font = Enum.Font.FredokaOne
+		nLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nLbl.TextScaled = true
+		nLbl.TextColor3 = Color3.new(1, 1, 1)
+		nLbl.Text = titleText
+		nLbl.ZIndex = 13
+		nLbl.Parent = row
+		styleTextStroke(nLbl)
+
+		local dLbl = Instance.new("TextLabel")
+		dLbl.Position = UDim2.fromScale(0.03, 0.54)
+		dLbl.Size = UDim2.fromScale(0.64, 0.36)
+		dLbl.BackgroundTransparency = 1
+		dLbl.Font = Enum.Font.GothamBold
+		dLbl.TextXAlignment = Enum.TextXAlignment.Left
+		dLbl.TextScaled = true
+		dLbl.TextColor3 = Color3.fromRGB(165, 220, 255)
+		dLbl.Text = item.Description
+		dLbl.ZIndex = 13
+		dLbl.Parent = row
+
+		local buyBtn = makeChunkyButton({
+			Name = "BuyButton",
+			Text = tostring(item.PriceRobux) .. " R$",
+			Pos = UDim2.fromScale(0.7, 0.15),
+			Size = UDim2.fromScale(0.27, 0.7),
+			TopColor = if item.Kind == "GamePass" then Color3.fromRGB(65, 225, 130) else Color3.fromRGB(190, 95, 255),
+			BottomColor = if item.Kind == "GamePass" then Color3.fromRGB(25, 155, 75) else Color3.fromRGB(125, 45, 195),
+			Parent = row,
+		})
+		buyBtn.ZIndex = 13
+		buyBtn.Activated:Connect(function()
+			requestPurchaseRemote:FireServer(item.Kind, item.Key)
+		end)
+	end
+
+	addShopHeader("Gamepasses Permanentes")
+	for _, pass in ipairs(MonetizationConfig.GAMEPASSES) do
+		local badge = if pass.Key == "AutoCollect" then "POPULAR" elseif pass.Key == "DoubleCapsules" then "x2 VALOR" else nil
+		addShopRow(pass, badge)
+	end
+	addShopHeader("Eventos y Potenciadores")
+	for _, product in ipairs(MonetizationConfig.DEV_PRODUCTS) do
+		local badge = if product.Key == "QuantumStormGlobal" then "SERVIDOR" else nil
+		addShopRow(product, badge)
+	end
+
+	-- Modal 2: ÍNDICE DE ANOMALÍAS (8 entradas)
+	local iPanel, iBody = createModalBase(screenGui, "IndexPanel", "ÍNDICE DE ANOMALÍAS", Color3.fromRGB(60, 200, 255))
+	indexPanel = iPanel
+	local iSummary = Instance.new("TextLabel")
+	iSummary.Size = UDim2.fromScale(1, 0.1)
+	iSummary.BackgroundTransparency = 1
+	iSummary.Font = Enum.Font.FredokaOne
+	iSummary.TextScaled = true
+	iSummary.TextColor3 = Color3.fromRGB(140, 255, 175)
+	iSummary.Text = "Descubiertas: 0 / 8 (+0% Ingresos permanentes)"
+	iSummary.ZIndex = 12
+	iSummary.Parent = iBody
+	styleTextStroke(iSummary)
+	indexSummaryLabel = iSummary
+
+	local gridWrap = Instance.new("Frame")
+	gridWrap.Position = UDim2.fromScale(0, 0.13)
+	gridWrap.Size = UDim2.fromScale(1, 0.87)
+	gridWrap.BackgroundTransparency = 1
+	gridWrap.ZIndex = 12
+	gridWrap.Parent = iBody
+
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.fromScale(0.48, 0.22)
+	grid.CellPadding = UDim2.fromScale(0.03, 0.03)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = gridWrap
+
+	for i, id in ipairs(AnomalyConfig.ANOMALY_ORDER) do
+		local def = AnomalyConfig.ANOMALIES[id]
+		local card = Instance.new("Frame")
+		card.Name = "Card_" .. id
+		card.LayoutOrder = i
+		card.BackgroundColor3 = Color3.fromRGB(32, 44, 72)
+		card.ZIndex = 12
+		card.Parent = gridWrap
+		local cc = Instance.new("UICorner")
+		cc.CornerRadius = UDim.new(0, 12)
+		cc.Parent = card
+		styleStroke(card, Color3.fromRGB(55, 75, 115), 2)
+
+		local dot = Instance.new("Frame")
+		dot.Position = UDim2.fromScale(0.05, 0.2)
+		dot.Size = UDim2.fromScale(0.18, 0.6)
+		dot.BackgroundColor3 = Color3.fromRGB(45, 55, 75)
+		dot.ZIndex = 13
+		dot.Parent = card
+		local dc = Instance.new("UICorner")
+		dc.CornerRadius = UDim.new(1, 0)
+		dc.Parent = dot
+
+		local cTitle = Instance.new("TextLabel")
+		cTitle.Position = UDim2.fromScale(0.27, 0.12)
+		cTitle.Size = UDim2.fromScale(0.7, 0.44)
+		cTitle.BackgroundTransparency = 1
+		cTitle.Font = Enum.Font.FredokaOne
+		cTitle.TextXAlignment = Enum.TextXAlignment.Left
+		cTitle.TextScaled = true
+		cTitle.TextColor3 = Color3.fromRGB(160, 175, 200)
+		cTitle.Text = "???"
+		cTitle.ZIndex = 13
+		cTitle.Parent = card
+
+		local cSub = Instance.new("TextLabel")
+		cSub.Position = UDim2.fromScale(0.27, 0.56)
+		cSub.Size = UDim2.fromScale(0.7, 0.34)
+		cSub.BackgroundTransparency = 1
+		cSub.Font = Enum.Font.GothamBold
+		cSub.TextXAlignment = Enum.TextXAlignment.Left
+		cSub.TextScaled = true
+		cSub.TextColor3 = Color3.fromRGB(130, 150, 180)
+		cSub.Text = def.Rarity
+		cSub.ZIndex = 13
+		cSub.Parent = card
+
+		indexCards[id] = { Frame = card, Title = cTitle, Sub = cSub, Dot = dot }
+	end
+
+	-- Modal 3: REBIRTH
+	local rPanel, rBody = createModalBase(screenGui, "RebirthPanel", "RENACER (REBIRTH)", Color3.fromRGB(195, 95, 255))
+	rebirthPanel = rPanel
+	local rInfo = Instance.new("TextLabel")
+	rInfo.Position = UDim2.fromScale(0.04, 0.06)
+	rInfo.Size = UDim2.fromScale(0.92, 0.36)
+	rInfo.BackgroundTransparency = 1
+	rInfo.Font = Enum.Font.FredokaOne
+	rInfo.TextScaled = true
+	rInfo.TextWrapped = true
+	rInfo.TextColor3 = Color3.new(1, 1, 1)
+	rInfo.Text = "Rebirth actual: 0 (x1)\nSiguiente Rebirth: x2 ingresos permanentes!"
+	rInfo.ZIndex = 12
+	rInfo.Parent = rBody
+	styleTextStroke(rInfo)
+	rebirthInfoLabel = rInfo
+
+	local rTrack = Instance.new("Frame")
+	rTrack.Position = UDim2.fromScale(0.06, 0.48)
+	rTrack.Size = UDim2.fromScale(0.88, 0.14)
+	rTrack.BackgroundColor3 = Color3.fromRGB(18, 24, 42)
+	rTrack.ZIndex = 12
+	rTrack.Parent = rBody
+	local rtc = Instance.new("UICorner")
+	rtc.CornerRadius = UDim.new(0, 12)
+	rtc.Parent = rTrack
+	styleStroke(rTrack, Color3.fromRGB(140, 80, 210), 2)
+
+	local rFill = Instance.new("Frame")
+	rFill.Size = UDim2.fromScale(0, 1)
+	rFill.BackgroundColor3 = Color3.fromRGB(185, 85, 255)
+	rFill.BorderSizePixel = 0
+	rFill.ZIndex = 13
+	rFill.Parent = rTrack
+	local rfc = Instance.new("UICorner")
+	rfc.CornerRadius = UDim.new(0, 12)
+	rfc.Parent = rFill
+	rebirthBarFill = rFill
+
+	local rBarTxt = Instance.new("TextLabel")
+	rBarTxt.Size = UDim2.fromScale(1, 1)
+	rBarTxt.BackgroundTransparency = 1
+	rBarTxt.Font = Enum.Font.FredokaOne
+	rBarTxt.TextScaled = true
+	rBarTxt.TextColor3 = Color3.new(1, 1, 1)
+	rBarTxt.Text = "$0 / $15K"
+	rBarTxt.ZIndex = 14
+	rBarTxt.Parent = rTrack
+	styleTextStroke(rBarTxt)
+	rebirthBarText = rBarTxt
+
+	local rActionBtn = makeChunkyButton({
+		Name = "DoRebirthButton",
+		Text = "¡RENACER AHORA!",
+		Pos = UDim2.fromScale(0.2, 0.72),
+		Size = UDim2.fromScale(0.6, 0.2),
+		TopColor = Color3.fromRGB(205, 95, 255),
+		BottomColor = Color3.fromRGB(130, 45, 200),
+		Parent = rBody,
+	})
+	rActionBtn.ZIndex = 12
+	rebirthActionBtn = rActionBtn
+	local triggerRebirthRemote = Remotes.Get("TriggerRebirth")
+	rActionBtn.Activated:Connect(function()
+		triggerRebirthRemote:FireServer()
+	end)
+
+	shopBtn.Activated:Connect(function()
+		openModal(shopPanel)
+	end)
+	indexBtn.Activated:Connect(function()
+		openModal(indexPanel)
+	end)
+	rebirthBtn.Activated:Connect(function()
+		openModal(rebirthPanel)
+	end)
+
+	-- Modal Minijuego de Captura (Fuga)
 	local mgPanel = Instance.new("Frame")
 	mgPanel.Name = "MinigamePanel"
 	mgPanel.AnchorPoint = Vector2.new(0.5, 0.5)
-	mgPanel.Position = UDim2.fromScale(0.5, 0.62)
-	mgPanel.Size = UDim2.fromScale(0.44, 0.22)
-	mgPanel.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
-	mgPanel.BackgroundTransparency = 0.08
+	mgPanel.Position = UDim2.fromScale(0.5, 0.58)
+	mgPanel.Size = UDim2.fromScale(0.46, 0.23)
+	mgPanel.BackgroundColor3 = Color3.fromRGB(24, 34, 58)
 	mgPanel.Visible = false
+	mgPanel.ZIndex = 15
 	mgPanel.Parent = screenGui
 	minigamePanel = mgPanel
-
-	local mgConstraint = Instance.new("UISizeConstraint")
-	mgConstraint.MinSize = Vector2.new(280, 145)
-	mgConstraint.MaxSize = Vector2.new(520, 210)
-	mgConstraint.Parent = mgPanel
-
-	local mgCorner = Instance.new("UICorner")
-	mgCorner.CornerRadius = UDim.new(0, 14)
-	mgCorner.Parent = mgPanel
-
-	local mgStroke = Instance.new("UIStroke")
-	mgStroke.Color = Color3.fromRGB(255, 190, 60)
-	mgStroke.Thickness = 2
-	mgStroke.Parent = mgPanel
+	local mgC = Instance.new("UICorner")
+	mgC.CornerRadius = UDim.new(0, 16)
+	mgC.Parent = mgPanel
+	styleStroke(mgPanel, Color3.fromRGB(255, 190, 50), 3)
 
 	local mgTitle = Instance.new("TextLabel")
-	mgTitle.Name = "Title"
 	mgTitle.Position = UDim2.fromScale(0.05, 0.08)
 	mgTitle.Size = UDim2.fromScale(0.78, 0.22)
 	mgTitle.BackgroundTransparency = 1
-	mgTitle.Font = Enum.Font.GothamBold
+	mgTitle.Font = Enum.Font.FredokaOne
 	mgTitle.TextScaled = true
 	mgTitle.TextXAlignment = Enum.TextXAlignment.Left
-	mgTitle.TextColor3 = Color3.fromRGB(255, 230, 140)
+	mgTitle.TextColor3 = Color3.fromRGB(255, 230, 120)
 	mgTitle.Text = "¡Captura la anomalía!"
+	mgTitle.ZIndex = 16
 	mgTitle.Parent = mgPanel
+	styleTextStroke(mgTitle)
 	minigameTitle = mgTitle
 
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Name = "CloseButton"
-	closeBtn.AnchorPoint = Vector2.new(1, 0)
-	closeBtn.Position = UDim2.fromScale(0.96, 0.08)
-	closeBtn.Size = UDim2.fromScale(0.1, 0.22)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(70, 34, 42)
-	closeBtn.Font = Enum.Font.GothamBold
-	closeBtn.TextScaled = true
-	closeBtn.TextColor3 = Color3.fromRGB(255, 200, 200)
-	closeBtn.Text = "X"
-	closeBtn.Parent = mgPanel
-
-	local closeCorner = Instance.new("UICorner")
-	closeCorner.CornerRadius = UDim.new(0, 6)
-	closeCorner.Parent = closeBtn
+	local mgClose = makeChunkyButton({
+		Name = "CloseButton",
+		Text = "X",
+		Pos = UDim2.fromScale(0.86, 0.08),
+		Size = UDim2.fromScale(0.1, 0.22),
+		TopColor = Color3.fromRGB(240, 80, 90),
+		BottomColor = Color3.fromRGB(165, 35, 45),
+		Parent = mgPanel,
+	})
+	mgClose.ZIndex = 16
 
 	local barTrack = Instance.new("Frame")
-	barTrack.Name = "BarTrack"
 	barTrack.Position = UDim2.fromScale(0.06, 0.38)
 	barTrack.Size = UDim2.fromScale(0.88, 0.2)
-	barTrack.BackgroundColor3 = Color3.fromRGB(32, 40, 58)
-	barTrack.BorderSizePixel = 0
+	barTrack.BackgroundColor3 = Color3.fromRGB(16, 22, 38)
+	barTrack.ZIndex = 16
 	barTrack.Parent = mgPanel
-
-	local trackCorner = Instance.new("UICorner")
-	trackCorner.CornerRadius = UDim.new(0, 8)
-	trackCorner.Parent = barTrack
+	local btc = Instance.new("UICorner")
+	btc.CornerRadius = UDim.new(0, 10)
+	btc.Parent = barTrack
 
 	local sweet = Instance.new("Frame")
-	sweet.Name = "SweetSpot"
 	sweet.Position = UDim2.fromScale(0.36, 0)
 	sweet.Size = UDim2.fromScale(0.28, 1)
-	sweet.BackgroundColor3 = Color3.fromRGB(50, 220, 125)
-	sweet.BorderSizePixel = 0
+	sweet.BackgroundColor3 = Color3.fromRGB(60, 230, 130)
+	sweet.ZIndex = 17
 	sweet.Parent = barTrack
+	local swc = Instance.new("UICorner")
+	swc.CornerRadius = UDim.new(0, 10)
+	swc.Parent = sweet
 	minigameSweetSpot = sweet
 
-	local sweetCorner = Instance.new("UICorner")
-	sweetCorner.CornerRadius = UDim.new(0, 8)
-	sweetCorner.Parent = sweet
-
 	local cursor = Instance.new("Frame")
-	cursor.Name = "Cursor"
 	cursor.AnchorPoint = Vector2.new(0.5, 0.5)
 	cursor.Position = UDim2.fromScale(0.5, 0.5)
-	cursor.Size = UDim2.fromScale(0.035, 1.25)
-	cursor.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	cursor.BorderSizePixel = 0
+	cursor.Size = UDim2.fromScale(0.04, 1.25)
+	cursor.BackgroundColor3 = Color3.new(1, 1, 1)
+	cursor.ZIndex = 18
 	cursor.Parent = barTrack
 	minigameCursor = cursor
 
-	local catchBtn = Instance.new("TextButton")
-	catchBtn.Name = "CatchButton"
-	catchBtn.AnchorPoint = Vector2.new(0.5, 1)
-	catchBtn.Position = UDim2.fromScale(0.5, 0.92)
-	catchBtn.Size = UDim2.fromScale(0.68, 0.26)
-	catchBtn.BackgroundColor3 = Color3.fromRGB(255, 185, 45)
-	catchBtn.Font = Enum.Font.GothamBold
-	catchBtn.TextScaled = true
-	catchBtn.TextColor3 = Color3.fromRGB(24, 18, 8)
-	catchBtn.Text = "¡ATRAPAR!"
-	catchBtn.Parent = mgPanel
+	local catchBtn = makeChunkyButton({
+		Name = "CatchButton",
+		Text = "¡ATRAPAR!",
+		Pos = UDim2.fromScale(0.16, 0.66),
+		Size = UDim2.fromScale(0.68, 0.26),
+		TopColor = Color3.fromRGB(255, 200, 55),
+		BottomColor = Color3.fromRGB(225, 130, 20),
+		Parent = mgPanel,
+	})
+	catchBtn.ZIndex = 16
 	minigameCatchBtn = catchBtn
-
-	local catchCorner = Instance.new("UICorner")
-	catchCorner.CornerRadius = UDim.new(0, 10)
-	catchCorner.Parent = catchBtn
 
 	local function closeMinigame()
 		activeEscapeId = nil
@@ -445,8 +875,7 @@ local function buildGui()
 			minigamePanel.Visible = false
 		end
 	end
-
-	closeBtn.Activated:Connect(closeMinigame)
+	mgClose.Activated:Connect(closeMinigame)
 
 	local captureEscapedRemote = Remotes.Get("CaptureEscaped")
 	catchBtn.Activated:Connect(function()
@@ -458,231 +887,62 @@ local function buildGui()
 		closeMinigame()
 		captureEscapedRemote:FireServer(escapeId, hit)
 	end)
+end
 
-	-- Botón Tienda debajo de StatsPanel
-	local shopBtn = Instance.new("TextButton")
-	shopBtn.Name = "ShopButton"
-	shopBtn.Position = UDim2.fromScale(0.02, 0.265)
-	shopBtn.Size = UDim2.fromScale(0.14, 0.06)
-	shopBtn.BackgroundColor3 = Color3.fromRGB(0, 155, 225)
-	shopBtn.Font = Enum.Font.GothamBold
-	shopBtn.TextScaled = true
-	shopBtn.TextColor3 = Color3.fromRGB(240, 248, 255)
-	shopBtn.Text = "Tienda"
-	shopBtn.Parent = screenGui
-	shopButton = shopBtn
-
-	local shopBtnConstraint = Instance.new("UISizeConstraint")
-	shopBtnConstraint.MinSize = Vector2.new(110, 36)
-	shopBtnConstraint.MaxSize = Vector2.new(180, 52)
-	shopBtnConstraint.Parent = shopBtn
-
-	local shopBtnCorner = Instance.new("UICorner")
-	shopBtnCorner.CornerRadius = UDim.new(0, 10)
-	shopBtnCorner.Parent = shopBtn
-
-	-- Banner de Tormenta Cuántica Global
-	local sBanner = Instance.new("Frame")
-	sBanner.Name = "StormBanner"
-	sBanner.AnchorPoint = Vector2.new(0.5, 0)
-	sBanner.Position = UDim2.fromScale(0.5, 0.205)
-	sBanner.Size = UDim2.fromScale(0.44, 0.06)
-	sBanner.BackgroundColor3 = Color3.fromRGB(48, 20, 78)
-	sBanner.BackgroundTransparency = 0.1
-	sBanner.Visible = false
-	sBanner.Parent = screenGui
-	stormBanner = sBanner
-
-	local sBannerConstraint = Instance.new("UISizeConstraint")
-	sBannerConstraint.MinSize = Vector2.new(240, 34)
-	sBannerConstraint.MaxSize = Vector2.new(540, 54)
-	sBannerConstraint.Parent = sBanner
-
-	local sBannerCorner = Instance.new("UICorner")
-	sBannerCorner.CornerRadius = UDim.new(0, 10)
-	sBannerCorner.Parent = sBanner
-
-	local sBannerStroke = Instance.new("UIStroke")
-	sBannerStroke.Color = Color3.fromRGB(190, 95, 255)
-	sBannerStroke.Thickness = 2
-	sBannerStroke.Parent = sBanner
-
-	local sBannerText = Instance.new("TextLabel")
-	sBannerText.Name = "StormText"
-	sBannerText.Size = UDim2.fromScale(0.96, 0.88)
-	sBannerText.Position = UDim2.fromScale(0.02, 0.06)
-	sBannerText.BackgroundTransparency = 1
-	sBannerText.Font = Enum.Font.GothamBold
-	sBannerText.TextScaled = true
-	sBannerText.TextColor3 = Color3.fromRGB(235, 205, 255)
-	sBannerText.Text = ""
-	sBannerText.Parent = sBanner
-	stormBannerLabel = sBannerText
-
-	-- Modal Tienda (Gamepasses + Developer Products)
-	local sPanel = Instance.new("Frame")
-	sPanel.Name = "ShopPanel"
-	sPanel.AnchorPoint = Vector2.new(0.5, 0.5)
-	sPanel.Position = UDim2.fromScale(0.5, 0.5)
-	sPanel.Size = UDim2.fromScale(0.6, 0.68)
-	sPanel.BackgroundColor3 = Color3.fromRGB(16, 22, 34)
-	sPanel.BackgroundTransparency = 0.05
-	sPanel.Visible = false
-	sPanel.Parent = screenGui
-	shopPanel = sPanel
-
-	local sPanelConstraint = Instance.new("UISizeConstraint")
-	sPanelConstraint.MinSize = Vector2.new(300, 320)
-	sPanelConstraint.MaxSize = Vector2.new(680, 520)
-	sPanelConstraint.Parent = sPanel
-
-	local sPanelCorner = Instance.new("UICorner")
-	sPanelCorner.CornerRadius = UDim.new(0, 14)
-	sPanelCorner.Parent = sPanel
-
-	local sPanelStroke = Instance.new("UIStroke")
-	sPanelStroke.Color = Color3.fromRGB(0, 195, 255)
-	sPanelStroke.Thickness = 2
-	sPanelStroke.Parent = sPanel
-
-	local sTitle = Instance.new("TextLabel")
-	sTitle.Name = "ShopTitle"
-	sTitle.Position = UDim2.fromScale(0.04, 0.03)
-	sTitle.Size = UDim2.fromScale(0.78, 0.1)
-	sTitle.BackgroundTransparency = 1
-	sTitle.Font = Enum.Font.GothamBold
-	sTitle.TextXAlignment = Enum.TextXAlignment.Left
-	sTitle.TextScaled = true
-	sTitle.TextColor3 = Color3.fromRGB(130, 235, 255)
-	sTitle.Text = "Tienda del Laboratorio"
-	sTitle.Parent = sPanel
-
-	local sClose = Instance.new("TextButton")
-	sClose.Name = "CloseShopButton"
-	sClose.AnchorPoint = Vector2.new(1, 0)
-	sClose.Position = UDim2.fromScale(0.96, 0.03)
-	sClose.Size = UDim2.fromScale(0.1, 0.1)
-	sClose.BackgroundColor3 = Color3.fromRGB(70, 34, 42)
-	sClose.Font = Enum.Font.GothamBold
-	sClose.TextScaled = true
-	sClose.TextColor3 = Color3.fromRGB(255, 200, 200)
-	sClose.Text = "X"
-	sClose.Parent = sPanel
-
-	local sCloseCorner = Instance.new("UICorner")
-	sCloseCorner.CornerRadius = UDim.new(0, 8)
-	sCloseCorner.Parent = sClose
-
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "ItemsScroll"
-	scroll.Position = UDim2.fromScale(0.04, 0.16)
-	scroll.Size = UDim2.fromScale(0.92, 0.8)
-	scroll.BackgroundTransparency = 1
-	scroll.BorderSizePixel = 0
-	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-	scroll.ScrollBarThickness = 6
-	scroll.Parent = sPanel
-
-	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 8)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = scroll
-
-	local requestPurchaseRemote = Remotes.Get("RequestPurchase")
-	local orderIndex = 0
-
-	local function addSectionHeader(titleText: string)
-		orderIndex += 1
-		local header = Instance.new("TextLabel")
-		header.Name = "Header_" .. tostring(orderIndex)
-		header.LayoutOrder = orderIndex
-		header.Size = UDim2.new(1, -8, 0, 28)
-		header.BackgroundTransparency = 1
-		header.Font = Enum.Font.GothamBold
-		header.TextXAlignment = Enum.TextXAlignment.Left
-		header.TextScaled = true
-		header.TextColor3 = Color3.fromRGB(255, 220, 120)
-		header.Text = titleText
-		header.Parent = scroll
-	end
-
-	local function addCatalogRow(item: MonetizationConfig.CatalogItem)
-		orderIndex += 1
-		local row = Instance.new("Frame")
-		row.Name = "Item_" .. item.Key
-		row.LayoutOrder = orderIndex
-		row.Size = UDim2.new(1, -8, 0, 64)
-		row.BackgroundColor3 = Color3.fromRGB(24, 33, 50)
-		row.BorderSizePixel = 0
-		row.Parent = scroll
-
-		local rowCorner = Instance.new("UICorner")
-		rowCorner.CornerRadius = UDim.new(0, 10)
-		rowCorner.Parent = row
-
-		local nameLabel = Instance.new("TextLabel")
-		nameLabel.Position = UDim2.fromScale(0.03, 0.08)
-		nameLabel.Size = UDim2.fromScale(0.64, 0.44)
-		nameLabel.BackgroundTransparency = 1
-		nameLabel.Font = Enum.Font.GothamBold
-		nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-		nameLabel.TextScaled = true
-		nameLabel.TextColor3 = Color3.fromRGB(235, 245, 255)
-		nameLabel.Text = item.DisplayName
-		nameLabel.Parent = row
-
-		local descLabel = Instance.new("TextLabel")
-		descLabel.Position = UDim2.fromScale(0.03, 0.54)
-		descLabel.Size = UDim2.fromScale(0.64, 0.38)
-		descLabel.BackgroundTransparency = 1
-		descLabel.Font = Enum.Font.Gotham
-		descLabel.TextXAlignment = Enum.TextXAlignment.Left
-		descLabel.TextScaled = true
-		descLabel.TextColor3 = Color3.fromRGB(165, 210, 240)
-		descLabel.Text = item.Description
-		descLabel.Parent = row
-
-		local buyBtn = Instance.new("TextButton")
-		buyBtn.Name = "BuyButton"
-		buyBtn.AnchorPoint = Vector2.new(1, 0.5)
-		buyBtn.Position = UDim2.fromScale(0.97, 0.5)
-		buyBtn.Size = UDim2.fromScale(0.28, 0.68)
-		buyBtn.BackgroundColor3 = if item.Kind == "GamePass" then Color3.fromRGB(45, 195, 120) else Color3.fromRGB(175, 95, 255)
-		buyBtn.Font = Enum.Font.GothamBold
-		buyBtn.TextScaled = true
-		buyBtn.TextColor3 = Color3.fromRGB(245, 250, 255)
-		buyBtn.Text = tostring(item.PriceRobux) .. " R$"
-		buyBtn.Parent = row
-
-		local buyCorner = Instance.new("UICorner")
-		buyCorner.CornerRadius = UDim.new(0, 8)
-		buyCorner.Parent = buyBtn
-
-		buyBtn.Activated:Connect(function()
-			requestPurchaseRemote:FireServer(item.Kind, item.Key)
-		end)
-	end
-
-	addSectionHeader("Gamepasses Permanentes")
-	for _, pass in ipairs(MonetizationConfig.GAMEPASSES) do
-		addCatalogRow(pass)
-	end
-	addSectionHeader("Consumibles y Eventos Globales")
-	for _, product in ipairs(MonetizationConfig.DEV_PRODUCTS) do
-		addCatalogRow(product)
-	end
-
-	shopBtn.Activated:Connect(function()
-		if shopPanel then
-			shopPanel.Visible = not shopPanel.Visible
+local function refreshIndexAndRebirth(payload: { [string]: any })
+	if typeof(payload.Discovered) == "table" then
+		local count = 0
+		for _, id in ipairs(AnomalyConfig.ANOMALY_ORDER) do
+			local def = AnomalyConfig.ANOMALIES[id]
+			local seen = payload.Discovered[id] == true
+			if seen then
+				count += 1
+			end
+			local card = indexCards[id]
+			if card then
+				if seen then
+					card.Dot.BackgroundColor3 = def.Color
+					card.Title.Text = def.DisplayName
+					card.Title.TextColor3 = def.Color
+					card.Sub.Text = ("%s · $%d/s"):format(def.Rarity, def.BaseCashPerSec)
+					card.Sub.TextColor3 = Color3.fromRGB(165, 235, 190)
+				else
+					card.Dot.BackgroundColor3 = Color3.fromRGB(45, 55, 75)
+					card.Title.Text = "???"
+					card.Title.TextColor3 = Color3.fromRGB(150, 165, 190)
+					card.Sub.Text = def.Rarity
+					card.Sub.TextColor3 = Color3.fromRGB(120, 135, 165)
+				end
+			end
 		end
-	end)
-	sClose.Activated:Connect(function()
-		if shopPanel then
-			shopPanel.Visible = false
+		if indexSummaryLabel then
+			local bonusPct = math.floor(count * AnomalyConfig.DISCOVERY_BONUS_PER_ENTRY * 100)
+			indexSummaryLabel.Text = ("Descubiertas: %d / %d (+%d%% Ingresos permanentes)"):format(
+				count,
+				#AnomalyConfig.ANOMALY_ORDER,
+				bonusPct
+			)
 		end
-	end)
+	end
+
+	local rebirths = if typeof(payload.Rebirths) == "number" then payload.Rebirths else lastState.Rebirths
+	local cash = if typeof(payload.Cash) == "number" then payload.Cash else lastState.Cash
+	local cost = AnomalyConfig.GetRebirthCost(rebirths)
+	if rebirthInfoLabel then
+		rebirthInfoLabel.Text = ("Rebirths actuales: %d (x%d base)\nSiguiente Rebirth: x%d permanente · Conservas Índice y Pases"):format(
+			rebirths,
+			rebirths + 1,
+			rebirths + 2
+		)
+	end
+	if rebirthBarFill and rebirthBarText then
+		local ratio = math.clamp(cash / math.max(1, cost), 0, 1)
+		rebirthBarFill.Size = UDim2.fromScale(ratio, 1)
+		rebirthBarText.Text = ("$%s / $%s"):format(formatNumber(cash), formatNumber(cost))
+	end
+	if rebirthActionBtn then
+		rebirthActionBtn.Text = if cash >= cost then "¡RENACER AHORA!" else ("Faltan $%s"):format(formatNumber(cost - cash))
+	end
 end
 
 function HudController.Init()
@@ -698,22 +958,41 @@ function HudController.Init()
 		if typeof(payload) ~= "table" then
 			return
 		end
-		if cashLabel and typeof(payload.Cash) == "number" then
-			cashLabel.Text = "$" .. formatNumber(payload.Cash)
+		GuideController.UpdateState(payload)
+
+		if typeof(payload.Cash) == "number" then
+			lastState.Cash = payload.Cash
+			if cashLabel then
+				cashLabel.Text = "$" .. formatNumber(payload.Cash)
+			end
 		end
+		if typeof(payload.PendingCash) == "number" then
+			lastState.PendingCash = payload.PendingCash
+			if collectButton then
+				collectButton.Text = if payload.PendingCash > 0
+					then "COBRAR $" .. formatNumber(payload.PendingCash)
+					else "COBRAR $0"
+			end
+		end
+		if typeof(payload.UnlockedCapsules) == "number" then
+			lastState.UnlockedCapsules = payload.UnlockedCapsules
+		end
+		if typeof(payload.Rebirths) == "number" then
+			lastState.Rebirths = payload.Rebirths
+		end
+		if typeof(payload.ProgressionMult) == "number" then
+			lastState.ProgressionMult = payload.ProgressionMult
+		end
+
 		if rateLabel and typeof(payload.CashPerSec) == "number" then
-			local extras = {}
-			if typeof(payload.CashBoostLeft) == "number" and payload.CashBoostLeft > 0 then
-				table.insert(extras, "x2 Boost")
-			end
-			if typeof(payload.StabilizeCharges) == "number" and payload.StabilizeCharges > 0 then
-				table.insert(extras, tostring(payload.StabilizeCharges) .. " Escudo")
-			end
-			local suffix = if #extras > 0 then " · " .. table.concat(extras, " | ") else ""
-			rateLabel.Text = ("+$%s/s%s"):format(formatNumber(payload.CashPerSec), suffix)
+			rateLabel.Text = ("+$%s/s"):format(formatNumber(payload.CashPerSec))
 		end
-		if pendingLabel and typeof(payload.PendingCash) == "number" then
-			pendingLabel.Text = "Pendiente: $" .. formatNumber(payload.PendingCash)
+		if multLabel then
+			local mult = lastState.ProgressionMult
+			if typeof(payload.CashBoostLeft) == "number" and payload.CashBoostLeft > 0 then
+				mult *= 2
+			end
+			multLabel.Text = ("x%.1f"):format(mult)
 		end
 
 		if typeof(payload.Carrying) == "table" and typeof(payload.Carrying.DisplayName) == "string" then
@@ -727,16 +1006,18 @@ function HudController.Init()
 					mutLabel,
 					payload.Carrying.BaseCashPerSec or 0
 				)
-				carryLabel.TextColor3 = Color3.fromRGB(120, 255, 190)
+				carryLabel.TextColor3 = Color3.fromRGB(115, 255, 185)
 			end
 		else
 			currentCarrying = false
 			if carryLabel then
 				carryLabel.Text = "Manos vacías"
-				carryLabel.TextColor3 = Color3.fromRGB(235, 245, 255)
+				carryLabel.TextColor3 = Color3.fromRGB(240, 248, 255)
 			end
 		end
+
 		applyInputStyle(currentCarrying)
+		refreshIndexAndRebirth(payload)
 
 		if typeof(payload.Toast) == "string" and payload.Toast ~= "" then
 			showToast(payload.Toast)
@@ -749,6 +1030,7 @@ function HudController.Init()
 			return
 		end
 		if payload.Action == "Alarm" then
+			AudioController.Play("Alarm", 0.45)
 			alarmToken += 1
 			local myToken = alarmToken
 			local duration = if typeof(payload.Duration) == "number" then payload.Duration else 20
@@ -775,9 +1057,7 @@ function HudController.Init()
 			if escapeBanner then
 				escapeBanner.Visible = false
 			end
-			local winner = tostring(payload.WinnerName or "Alguien")
-			local name = tostring(payload.DisplayName or "Anomalía")
-			showToast(("%s atrapó la fuga: %s"):format(winner, name))
+			showToast(("%s atrapó la fuga: %s"):format(tostring(payload.WinnerName or "Alguien"), tostring(payload.DisplayName or "Anomalía")))
 		elseif payload.Action == "Expired" then
 			alarmToken += 1
 			if escapeBanner then

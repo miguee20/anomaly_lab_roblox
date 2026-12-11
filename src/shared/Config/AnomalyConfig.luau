@@ -1,5 +1,5 @@
 --!strict
--- Fuente única de verdad para anomalías, mutaciones, cápsulas y mapa de Anomaly Lab.
+-- Fuente única de verdad para anomalías, mutaciones, cápsulas, mejoras, rebirths y audio.
 
 export type AnomalyDef = {
 	Id: string,
@@ -25,53 +25,83 @@ AnomalyConfig.ANOMALIES = {
 		Id = "SparkCore",
 		DisplayName = "Núcleo Chispa",
 		Rarity = "Común",
-		Weight = 55,
+		Weight = 36,
 		BaseCashPerSec = 5,
-		Color = Color3.fromRGB(80, 220, 255),
-		Size = 2.2,
+		Color = Color3.fromRGB(70, 225, 255),
+		Size = 2.1,
+	},
+	AquaPulse = {
+		Id = "AquaPulse",
+		DisplayName = "Pulso Acua",
+		Rarity = "Común",
+		Weight = 24,
+		BaseCashPerSec = 10,
+		Color = Color3.fromRGB(90, 165, 255),
+		Size = 2.25,
 	},
 	NebulaOrb = {
 		Id = "NebulaOrb",
 		DisplayName = "Orbe Nebulosa",
 		Rarity = "Poco Común",
-		Weight = 25,
-		BaseCashPerSec = 15,
-		Color = Color3.fromRGB(110, 255, 140),
-		Size = 2.5,
+		Weight = 16,
+		BaseCashPerSec = 22,
+		Color = Color3.fromRGB(95, 255, 145),
+		Size = 2.45,
+	},
+	VoltCrystal = {
+		Id = "VoltCrystal",
+		DisplayName = "Cristal Volt",
+		Rarity = "Poco Común",
+		Weight = 10,
+		BaseCashPerSec = 40,
+		Color = Color3.fromRGB(255, 230, 65),
+		Size = 2.6,
 	},
 	SolarShard = {
 		Id = "SolarShard",
 		DisplayName = "Fragmento Solar",
 		Rarity = "Rara",
-		Weight = 13,
-		BaseCashPerSec = 45,
-		Color = Color3.fromRGB(255, 190, 60),
+		Weight = 7,
+		BaseCashPerSec = 90,
+		Color = Color3.fromRGB(255, 145, 50),
 		Size = 2.8,
+	},
+	FrostNova = {
+		Id = "FrostNova",
+		DisplayName = "Nova Glacial",
+		Rarity = "Rara",
+		Weight = 4,
+		BaseCashPerSec = 160,
+		Color = Color3.fromRGB(205, 245, 255),
+		Size = 2.95,
 	},
 	VoidPrism = {
 		Id = "VoidPrism",
 		DisplayName = "Prisma del Vacío",
 		Rarity = "Épica",
-		Weight = 5,
-		BaseCashPerSec = 140,
+		Weight = 2,
+		BaseCashPerSec = 380,
 		Color = Color3.fromRGB(185, 85, 255),
-		Size = 3.1,
+		Size = 3.15,
 	},
 	ChronoRelic = {
 		Id = "ChronoRelic",
 		DisplayName = "Reliquia Crono",
 		Rarity = "Mítica",
-		Weight = 2,
-		BaseCashPerSec = 450,
-		Color = Color3.fromRGB(255, 70, 125),
+		Weight = 1,
+		BaseCashPerSec = 1100,
+		Color = Color3.fromRGB(255, 75, 145),
 		Size = 3.4,
 	},
 }
 
 AnomalyConfig.ANOMALY_ORDER = {
 	"SparkCore",
+	"AquaPulse",
 	"NebulaOrb",
+	"VoltCrystal",
 	"SolarShard",
+	"FrostNova",
 	"VoidPrism",
 	"ChronoRelic",
 }
@@ -87,19 +117,19 @@ AnomalyConfig.MUTATIONS = {
 		Id = "Plasma",
 		DisplayName = "Plasma",
 		Multiplier = 2,
-		Color = Color3.fromRGB(0, 200, 255),
+		Color = Color3.fromRGB(0, 210, 255),
 	},
 	Glitch = {
 		Id = "Glitch",
 		DisplayName = "Glitch",
 		Multiplier = 4,
-		Color = Color3.fromRGB(140, 255, 90),
+		Color = Color3.fromRGB(120, 255, 95),
 	},
 	Abyss = {
 		Id = "Abyss",
 		DisplayName = "Abismo",
 		Multiplier = 8,
-		Color = Color3.fromRGB(175, 65, 255),
+		Color = Color3.fromRGB(185, 75, 255),
 	},
 	Golden = {
 		Id = "Golden",
@@ -110,7 +140,10 @@ AnomalyConfig.MUTATIONS = {
 }
 
 AnomalyConfig.CAPSULES = {
-	InitialCount = 4,
+	MaxCount = 6,
+	InitialUnlocked = 1,
+	InitialCount = 6,
+	UnlockCosts = { 0, 30, 150, 600, 2500, 10000 },
 	MaxCarry = 1,
 	MaxInteractDistance = 16,
 	IncomeTickSeconds = 1,
@@ -118,16 +151,46 @@ AnomalyConfig.CAPSULES = {
 	OfflineRate = 0.5,
 }
 
+AnomalyConfig.UPGRADES = {
+	Stability = {
+		MaxLevel = 10,
+		BaseCost = 45,
+		CostScale = 2.0,
+		RiskReductionPerLevel = 0.05,
+	},
+	Speed = {
+		MaxLevel = 5,
+		BaseCost = 60,
+		CostScale = 2.2,
+		BaseWalkSpeed = 18,
+		BonusPerLevel = 2.5,
+	},
+}
+
+AnomalyConfig.REBIRTH = {
+	BaseCost = 15000,
+	CostScale = 2.5,
+	MultiplierBonusPerRebirth = 1.0,
+}
+
+AnomalyConfig.DISCOVERY_BONUS_PER_ENTRY = 0.05
+
 AnomalyConfig.CRATER = {
-	MaxActiveNodes = 10,
-	SpawnIntervalSeconds = 2.5,
+	MaxActiveNodes = 12,
+	SpawnIntervalSeconds = 2.0,
 	NodeLifetimeSeconds = 45,
 	Radius = 24,
 }
 
 AnomalyConfig.STATIONS = {
 	Count = 4,
-	DistanceFromCenter = 54,
+	DistanceFromCenter = 58,
+	Colors = {
+		Color3.fromRGB(45, 175, 255),
+		Color3.fromRGB(55, 225, 130),
+		Color3.fromRGB(255, 155, 45),
+		Color3.fromRGB(255, 85, 175),
+	},
 }
 
 AnomalyConfig.OVERLOAD = {
@@ -148,6 +211,14 @@ AnomalyConfig.ESCAPE = {
 	RoamRadius = 40,
 	BounceInterval = 1.6,
 	FullHandsBonusSeconds = 12,
+}
+
+AnomalyConfig.AUDIO_IDS = {
+	Coin = "rbxassetid://135483737426662",
+	PowerUp = "rbxassetid://3406813517",
+	GlassBreak = "rbxassetid://128763165071133",
+	Alarm = "rbxassetid://3165700530",
+	UiClick = "rbxassetid://116080744084010",
 }
 
 function AnomalyConfig.GetAnomaly(anomalyId: string?): AnomalyDef?
@@ -190,6 +261,22 @@ function AnomalyConfig.GetOverloadCost(anomalyId: string?, nextMutationId: strin
 		return 0
 	end
 	return math.floor(anomaly.BaseCashPerSec * step.CostMultiplier)
+end
+
+function AnomalyConfig.GetCapsuleUnlockCost(capsuleIndex: number): number
+	return AnomalyConfig.CAPSULES.UnlockCosts[capsuleIndex] or 9999999
+end
+
+function AnomalyConfig.GetUpgradeCost(upgradeKey: string, currentLevel: number): number?
+	local cfg = AnomalyConfig.UPGRADES[upgradeKey]
+	if not cfg or currentLevel >= cfg.MaxLevel then
+		return nil
+	end
+	return math.floor(cfg.BaseCost * (cfg.CostScale ^ currentLevel))
+end
+
+function AnomalyConfig.GetRebirthCost(currentRebirths: number): number
+	return math.floor(AnomalyConfig.REBIRTH.BaseCost * (AnomalyConfig.REBIRTH.CostScale ^ math.max(0, currentRebirths)))
 end
 
 function AnomalyConfig.ComputeCashPerSec(anomalyId: string?, mutationId: string?): number

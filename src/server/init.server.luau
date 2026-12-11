@@ -25,6 +25,26 @@ CapsuleService.Init()
 
 local initializedPlayers: { [number]: boolean } = {}
 
+local function setupCharacter(player: Player, stationIndex: number?)
+	local char = player.Character
+	if not char then
+		return
+	end
+	task.defer(function()
+		if not player.Parent or not char.Parent then
+			return
+		end
+		CapsuleService.ApplySpeedUpgrade(player)
+		if stationIndex then
+			LabMapService.TeleportPlayerToStation(player, stationIndex)
+		end
+		local profile = DataService.GetProfile(player)
+		if profile and profile.CarryingAnomalyId then
+			AnomalySpawnService.SetCarryVisual(player, profile.CarryingAnomalyId, profile.CarryingMutation)
+		end
+	end)
+end
+
 local function onPlayerAdded(player: Player)
 	if initializedPlayers[player.UserId] then
 		return
@@ -43,7 +63,14 @@ local function onPlayerAdded(player: Player)
 
 	MonetizationService.LoadPlayer(player)
 	CapsuleService.RestorePlayerCapsules(player)
-	DataService.SyncPlayer(player, if stationIndex then ("Estación #%d asignada"):format(stationIndex) else "Estaciones llenas")
+	DataService.SyncPlayer(player, if stationIndex then ("¡Bienvenido a tu Lab #%d!"):format(stationIndex) else "Estaciones llenas")
+
+	player.CharacterAdded:Connect(function()
+		setupCharacter(player, stationIndex)
+	end)
+	if player.Character then
+		setupCharacter(player, stationIndex)
+	end
 end
 
 local function onPlayerRemoving(player: Player)
