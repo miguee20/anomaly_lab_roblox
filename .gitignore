@@ -1,0 +1,9 @@
+﻿build.rbxl
+build.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+sourcemap.json
+Packages/
+DevPackages/
+.DS_Store
+Thumbs.db
